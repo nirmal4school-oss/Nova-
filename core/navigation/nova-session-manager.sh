@@ -42,10 +42,10 @@ start_arcade_frontend() {
     return 0
   fi
 
-  # 2. Otherwise launch EmulationStation directly on tty1 as the ark user (or current user)
-  if ! pgrep -x emulationstation >/dev/null 2>&1; then
+  # 2. Otherwise launch ArkOS wrapper or EmulationStation binary directly on tty1
+  if ! pgrep -f "emulationstation" >/dev/null 2>&1; then
     local es_bin=""
-    for candidate in /usr/bin/emulationstation /usr/local/bin/emulationstation /opt/emulationstation/emulationstation; do
+    for candidate in /usr/bin/emulationstation.sh /usr/local/bin/emulationstation.sh /usr/bin/emulationstation /usr/local/bin/emulationstation /opt/emulationstation/emulationstation; do
       if [[ -x "${candidate}" ]]; then
         es_bin="${candidate}"
         break
@@ -75,8 +75,8 @@ stop_arcade_frontend() {
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet emulationstation.service 2>/dev/null; then
     systemctl stop emulationstation.service 2>/dev/null || true
   fi
-  if pgrep -x emulationstation >/dev/null 2>&1; then
-    pkill -TERM emulationstation 2>/dev/null || true
+  if pgrep -f "emulationstation" >/dev/null 2>&1; then
+    pkill -TERM -f "emulationstation" 2>/dev/null || true
   fi
 }
 
