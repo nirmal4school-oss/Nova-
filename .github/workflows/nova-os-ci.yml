@@ -18,12 +18,12 @@ on:
         type: string
         default: ""
       part3_url:
-        description: "ArkOS4Clone .7z.003 URL"
+        description: "ArkOS4Clone .7z.003 URL (optional — leave blank for 2-part releases)"
         required: false
         type: string
         default: ""
       build_disk_image:
-        description: "Run privileged x86_64 image assembly (requires pinned base URL or 3 split .7z URLs; NEVER flashes hardware)"
+        description: "Run privileged x86_64 image assembly (requires pinned base URL or split .7z URLs; NEVER flashes hardware)"
         type: boolean
         default: false
       upstream_base_url:
@@ -107,13 +107,13 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "${PART1_URL}" ]]; then
-            if [[ -z "${PART2_URL}" || -z "${PART3_URL}" ]]; then
-              echo "BLOCKER: When using split .7z archives, part1_url, part2_url, and part3_url must all be provided." >&2
+            if [[ -z "${PART2_URL}" ]]; then
+              echo "BLOCKER: When using split .7z archives, at least part1_url and part2_url must be provided." >&2
               exit 1
             fi
           else
             if [[ -z "${BASE_URL}" || -z "${BASE_SHA}" ]]; then
-              echo "BLOCKER: Provide either all 3 split .7z URLs (part1_url, part2_url, part3_url) OR both upstream_base_url and upstream_base_sha256." >&2
+              echo "BLOCKER: Provide either your split .7z URLs (part1_url + part2_url) OR both upstream_base_url and upstream_base_sha256." >&2
               exit 1
             fi
             if ! [[ "${BASE_SHA}" =~ ^[0-9a-fA-F]{64}$ ]]; then
@@ -160,7 +160,9 @@ jobs:
           mkdir -p build-inputs/split
           curl -fL "${PART1_URL}" -o build-inputs/split/base.7z.001
           curl -fL "${PART2_URL}" -o build-inputs/split/base.7z.002
-          curl -fL "${PART3_URL}" -o build-inputs/split/base.7z.003
+          if [[ -n "${PART3_URL}" ]]; then
+            curl -fL "${PART3_URL}" -o build-inputs/split/base.7z.003
+          fi
           7z x build-inputs/split/base.7z.001 -obuild-inputs/split/ -y
           IMG_FILE=$(find build-inputs/split -maxdepth 2 -name "*.img" | head -n 1)
           if [[ -z "$IMG_FILE" ]]; then
