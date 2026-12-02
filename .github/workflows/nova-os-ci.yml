@@ -1,0 +1,114 @@
+name: NOVA OS x86_64 CI & Controlled Image Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_disk_image:
+        description: "Run privileged x86_64 image assembly (requires pinned base URL + SHA-256; NEVER flashes hardware)"
+        type: boolean
+        default: false
+      upstream_base_url:
+        description: "Pinned HTTPS URL of verified dArkOSRE-R36 base image"
+        type: string
+        default: ""
+      upstream_base_sha256:
+        description: "Verified SHA-256 checksum of upstream base image"
+        type: string
+        default: ""
+      with_apt_chroot:
+        description: "Install NOVA_APT_PACKAGES inside qemu-aarch64-static chroot"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Automated QA, Integration Tests & RootFS Overlay Staging
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout NOVA OS repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full NOVA OS validation & integration test suite
+        run: bash scripts/validation/validate-nova-repo.sh
+
+      - name: Validate unprivileged RootFS overlay staging & systemd symlinks
+        run: bash boot/build/build-nova-image.sh --validate-stage
+
+      - name: Upload staging validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-stage-validation-manifest
+          path: build-work/stage-validation-manifest.json
+          retention-days: 14
+
+  build-image:
+    name: Controlled x86_64 Disk Image Assembly (No Hardware Flashing)
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.build_disk_image == true
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout NOVA OS repository
+        uses: actions/checkout@v4
+
+      - name: Verify pinned inputs are present
+        env:
+          BASE_URL: ${{ inputs.upstream_base_url }}
+          BASE_SHA: ${{ inputs.upstream_base_sha256 }}
+        run: |
+          if [[ -z "${BASE_URL}" || -z "${BASE_SHA}" ]]; then
+            echo "BLOCKER: Both upstream_base_url and upstream_base_sha256 must be provided." >&2
+            exit 1
+          fi
+
+      - name: Install x86_64 Linux disk & ARM64 chroot build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            kpartx parted dosfstools exfatprogs btrfs-progs \
+            xz-utils rsync device-tree-compiler qemu-user-static
+
+      - name: Fetch and SHA-256 verify pinned upstream base image
+        env:
+          UPSTREAM_BASE_URL: ${{ inputs.upstream_base_url }}
+          UPSTREAM_BASE_SHA256: ${{ inputs.upstream_base_sha256 }}
+        run: bash boot/build/build-nova-image.sh --fetch-base
+
+      - name: Assemble NOVA OS disk image (lab experimental DTB guard active)
+        env:
+          UPSTREAM_BASE_SHA256: ${{ inputs.upstream_base_sha256 }}
+          WITH_APT: ${{ inputs.with_apt_chroot }}
+        run: |
+          EXTRA_FLAGS="--allow-experimental-dtb"
+          if [[ "${WITH_APT}" == "true" ]]; then
+            EXTRA_FLAGS="${EXTRA_FLAGS} --with-apt"
+          fi
+          sudo -E bash boot/build/build-nova-image.sh --build ${EXTRA_FLAGS}
+
+      - name: Verify generated SHA-256 checksums
+        run: (cd build-dist && sha256sum -c NOVA-R36Ultra.img.sha256)
+
+      - name: Upload build artifacts (UNVERIFIED ON PHYSICAL HARDWARE)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-r36ultra-image-artifacts
+          path: |
+            build-dist/NOVA-R36Ultra.img.xz
+            build-dist/NOVA-R36Ultra.img.sha256
+            build-dist/build-manifest.json
+            build-dist/build-*.log
+          retention-days: 7

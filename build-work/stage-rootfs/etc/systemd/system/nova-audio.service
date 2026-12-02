@@ -1,0 +1,16 @@
+[Unit]
+Description=NOVA OS Audio Routing & ALSA Restore Service
+After=sound.target local-fs.target
+Before=nova-session.service mpd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/nova/bin/nova-audio-init.sh
+ExecStop=/usr/sbin/alsactl store
+SuccessExitStatus=0 1
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

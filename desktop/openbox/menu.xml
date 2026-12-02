@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- NOVA OS Openbox Application Menu (Phase 6) -->
+<!-- NOVA OS — Openbox Pocket PC Root Menu (Debian ARM64 / 720x720) -->
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
-  <menu id="root-menu" label="NOVA Desktop">
+  <menu id="root-menu" label="NOVA OS Pocket PC">
     <item label="Return to NOVA Arcade">
       <action name="Execute"><command>/opt/nova/bin/nova-session-manager.sh arcade</command></action>
     </item>
     <item label="Switch to NOVA Music">
       <action name="Execute"><command>/opt/nova/bin/nova-session-manager.sh music</command></action>
     </item>
-    <separator/>
+    <separator label="Pocket PC Applications"/>
     <item label="File Manager (PCManFM)">
       <action name="Execute"><command>pcmanfm /roms</command></action>
+    </item>
+    <item label="Downloads Folder">
+      <action name="Execute"><command>pcmanfm /home/nova/Downloads</command></action>
+    </item>
+    <item label="Web Browser (NetSurf Lightweight)">
+      <action name="Execute"><command>netsurf-gtk</command></action>
     </item>
     <item label="Terminal (LXTerminal)">
       <action name="Execute"><command>lxterminal</command></action>
@@ -18,28 +24,37 @@
     <item label="Text Editor (Mousepad)">
       <action name="Execute"><command>mousepad</command></action>
     </item>
-    <item label="Web Browser (On-Demand — Memory Aware)">
-      <action name="Execute"><command>x-www-browser</command></action>
+    <item label="Image Viewer (GPicView)">
+      <action name="Execute"><command>gpicview</command></action>
     </item>
-    <item label="YouTube (Browser Experience)">
-      <action name="Execute"><command>x-www-browser https://m.youtube.com</command></action>
+    <item label="PDF Viewer (MuPDF)">
+      <action name="Execute"><command>mupdf</command></action>
     </item>
-    <separator/>
+    <item label="Archive Manager (Xarchiver)">
+      <action name="Execute"><command>xarchiver</command></action>
+    </item>
+    <item label="On-Screen Keyboard (Matchbox)">
+      <action name="Execute"><command>matchbox-keyboard</command></action>
+    </item>
+    <separator label="System &amp; Hardware Settings"/>
+    <item label="Task &amp; RAM Monitor (htop)">
+      <action name="Execute"><command>lxterminal -e htop</command></action>
+    </item>
     <item label="Wi-Fi Manager (nmtui)">
       <action name="Execute"><command>lxterminal -e nmtui</command></action>
     </item>
-    <item label="Audio Controls (alsamixer)">
+    <item label="Audio Mixer (alsamixer)">
       <action name="Execute"><command>lxterminal -e alsamixer</command></action>
     </item>
-    <item label="Package Manager (apt terminal)">
-      <action name="Execute"><command>lxterminal -e bash -c 'echo "NOVA Package Manager (Debian apt)"; exec bash'</command></action>
+    <item label="Storage &amp; System Info">
+      <action name="Execute"><command>lxterminal -e bash -c '/opt/nova/bin/nova-sysctl.sh sysinfo; /opt/nova/bin/nova-sysctl.sh storage; read -n1 -r -p "Press any key..."'</command></action>
     </item>
-    <separator/>
-    <item label="Reboot Device">
-      <action name="Execute"><command>systemctl reboot</command></action>
+    <separator label="Power"/>
+    <item label="Restart Device">
+      <action name="Execute"><command>/opt/nova/bin/nova-sysctl.sh power reboot</command></action>
     </item>
-    <item label="Shutdown Device">
-      <action name="Execute"><command>systemctl poweroff</command></action>
+    <item label="Shut Down Safely">
+      <action name="Execute"><command>/opt/nova/bin/nova-sysctl.sh power shutdown</command></action>
     </item>
   </menu>
 </openbox_menu>

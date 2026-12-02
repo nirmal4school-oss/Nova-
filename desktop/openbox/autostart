@@ -5,7 +5,21 @@
 # Keep screen awake during active desktop sessions
 xset s off -dpms 2>/dev/null || true
 
-# Start lightweight panel only if installed
+# Set solid dark minimal background (#0B0E14)
+if command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -solid "#0b0e14" 2>/dev/null || true
+fi
+
+# Start lightweight tint2 panel with NOVA config if installed
 if command -v tint2 >/dev/null 2>&1; then
-  tint2 &
+  if [ -f /etc/xdg/openbox/tint2rc ]; then
+    tint2 -c /etc/xdg/openbox/tint2rc &
+  else
+    tint2 &
+  fi
+fi
+
+# Enable controller-to-mouse/keyboard navigation if gptokeyb is available
+if command -v gptokeyb >/dev/null 2>&1 && [ -f /etc/nova/controller-desktop.gptk ]; then
+  gptokeyb "openbox" -c /etc/nova/controller-desktop.gptk &
 fi

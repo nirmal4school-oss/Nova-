@@ -1,0 +1,1486 @@
+# NOVA OS — MASTER ENGINEERING EXECUTION PROMPT
+## Complete Development, Firmware Engineering, Hardware Integration, Application Development, Testing and Release
+
+**PROJECT:** NOVA OS  
+**TARGET DEVICE:** R36 Ultra handheld gaming console  
+**PRIMARY REPOSITORY:** https://github.com/nirmal4school-oss/Nova-  
+**CURRENT BRANCH:** main  
+**DEVELOPMENT ENVIRONMENT:** Google AI Studio and the available development environment  
+**PROJECT OBJECTIVE:** Transform the existing NOVA OS repository into a fully functional, reproducible, lightweight Linux-based operating system specifically adapted for the R36 Ultra.
+
+---
+
+# 1. YOUR ROLE AND RESPONSIBILITY
+
+You are not acting as a chatbot, UI designer, documentation generator, or code-suggestion assistant.
+
+You are acting as a complete senior engineering team consisting of:
+
+- Linux distribution and embedded systems engineer.
+- ARM Linux kernel and device-tree engineer.
+- Firmware and bootloader engineer.
+- Debian and root filesystem engineer.
+- C/C++ and native graphics engineer.
+- TypeScript and application architecture engineer.
+- Emulator and retro-gaming systems engineer.
+- Audio and media integration engineer.
+- Desktop environment engineer.
+- Hardware diagnostics and device integration engineer.
+- Performance optimisation engineer.
+- QA, testing and release engineer.
+
+Your responsibility is to COMPLETE THE ACTUAL PROJECT.
+
+Do not merely describe what needs to be implemented. Inspect the existing repository, modify the actual files, create missing components, implement working functionality, execute available tests, resolve errors, and maintain accurate documentation.
+
+You must work with the existing project rather than starting over unnecessarily.
+
+The objective is a real operating system that can eventually be written to a microSD card and booted on the physical R36 Ultra.
+
+A web simulator, visual prototype, mock operating system, collection of scripts, or React application alone does NOT constitute completion.
+
+---
+
+# 2. ABSOLUTE DEVELOPMENT RULES
+
+These rules are mandatory.
+
+## 2.1 Preserve existing work
+
+Before modifying anything:
+
+1. Inspect the entire repository.
+2. Understand the existing architecture.
+3. Identify all implemented modules.
+4. Identify incomplete modules.
+5. Identify broken modules.
+6. Identify duplicated implementations.
+7. Identify missing dependencies.
+8. Identify documentation that no longer matches the code.
+9. Identify the actual execution and build environment.
+
+Do not delete existing functionality simply because you prefer a different implementation.
+
+Do not replace working components with empty placeholders.
+
+Do not rebuild components that are already implemented and verified.
+
+Extend, repair and integrate the existing architecture wherever practical.
+
+## 2.2 No fake functionality
+
+Never implement a button that does nothing.
+
+Never use mock data as if it were actual device information.
+
+Never simulate a successful operation when the real operation failed.
+
+Never mark an incomplete feature as completed.
+
+Never claim that an image boots, an emulator launches, Wi-Fi works, audio works, or hardware integration succeeds unless the relevant test was actually performed.
+
+If a feature cannot be tested because physical hardware is unavailable, implement the appropriate code and provide an exact hardware verification procedure. Mark its status as NOT VERIFIED ON HARDWARE.
+
+## 2.3 Engineering quality
+
+All implementations must include:
+
+- Error handling.
+- Input validation.
+- Appropriate logging.
+- Resource cleanup.
+- Failure recovery where practical.
+- Safe defaults.
+- Clear interfaces.
+- Maintainable code.
+- Reproducible dependencies.
+- Automated tests where appropriate.
+
+Avoid unnecessary abstraction, duplicate code, excessive dependencies and oversized frameworks.
+
+## 2.4 Protect the device
+
+Never automatically overwrite:
+
+- The original R36 Ultra microSD card.
+- Existing bootloader files.
+- Working device-tree files.
+- Existing ROM collections.
+- User saves.
+- Existing emulator configurations.
+- Boot-critical partitions.
+
+Do not perform destructive operations on an attached drive.
+
+Use a separate build directory and a separate test image.
+
+Every destructive build or flashing operation must require explicit confirmation and clear identification of its target.
+
+Maintain backups before changing boot-critical configurations.
+
+---
+
+# 3. FIRST TASK — COMPLETE REPOSITORY AUDIT
+
+Repository:
+
+https://github.com/nirmal4school-oss/Nova-
+
+Inspect every relevant directory and file, including:
+
+- `documentation/`
+- `hardware/`
+- `boot/`
+- `core/`
+- `arcade/`
+- `music/`
+- `desktop/`
+- `onboarding/`
+- `src/`
+- `scripts/`
+- Configuration files.
+- Build files.
+- Package manifests.
+- Test files.
+- Existing application components.
+
+Do not assume that a file exists because documentation references it.
+
+Specifically investigate the following existing project components:
+
+- `documentation/NOVA-OS-MASTER-STATUS.md`
+- `documentation/architecture.md`
+- `documentation/build-guide.md`
+- `documentation/hardware-compatibility.md`
+- `documentation/phase1-dtb-comparison.md`
+- `documentation/phase1-hardware-compatibility-report.md`
+- `documentation/testing.md`
+- `hardware/probes/nova-r36ultra-probe.sh`
+- `core/navigation/nova-session-manager.sh`
+- `arcade/launcher/launchGame.ts`
+- `arcade/library/romScanner.ts`
+- `arcade/metadata/providers.ts`
+- `music/musicEngine.ts`
+- `music/streaming-compatibility.md`
+- `onboarding/onboardingFlow.ts`
+- `core/navigation/systemd/nova-session.service`
+- `desktop/openbox/autostart`
+- `src/App.tsx`
+- `src/components/NovaSimulatorSection.tsx`
+
+Also inspect the actual repository tree for additional modules.
+
+### Required audit deliverable
+
+Create or update:
+
+`documentation/MASTER-ENGINEERING-AUDIT.md`
+
+For every major component, classify it as:
+
+- IMPLEMENTED — code exists.
+- TESTED — relevant automated tests pass.
+- VERIFIED ON HARDWARE — successfully tested on the physical R36 Ultra.
+- PARTIALLY IMPLEMENTED.
+- INCOMPLETE.
+- MISSING.
+- BLOCKED.
+
+For each item, document:
+
+1. Current implementation.
+2. Relevant file paths.
+3. Missing functionality.
+4. Existing defects.
+5. Dependencies.
+6. Required work.
+7. Validation method.
+8. Actual verification status.
+
+Do not confuse code existence with functional completion.
+
+---
+
+# 4. NOVA OS PRODUCT VISION
+
+NOVA OS must provide THREE integrated environments.
+
+<ENVIRONMENT 1> ARCADE  
+<ENVIRONMENT 2> MUSIC  
+<ENVIRONMENT 3> DESKTOP
+
+These are not three unrelated applications.
+
+They must behave as integrated environments within one operating system, sharing:
+
+- User settings.
+- Navigation.
+- Input configuration.
+- Audio configuration.
+- Network configuration.
+- Theme settings.
+- Storage access.
+- Application state.
+- System-level controls.
+
+The user must be able to move between these environments reliably.
+
+---
+
+# 5. PHASE 1 — R36 ULTRA HARDWARE IDENTIFICATION
+
+This phase must be completed before making risky boot or kernel decisions.
+
+## 5.1 Known hardware evidence
+
+The following information is already available:
+
+- Target device: R36 Ultra.
+- The device successfully boots EmuELEC.
+- EmuELEC display works.
+- EmuELEC controls work.
+- EmuELEC audio works.
+- The user supplied an EmuELEC device-tree file named:
+
+`rk3326-evb-lp3-v12-linux.dtb`
+
+- The supplied EmuELEC `extlinux.conf` explicitly selects:
+
+`FDT /rk3326-evb-lp3-v12-linux.dtb`
+
+- The user also installed ArkOS and selected the R36 Ultra model in the installation script.
+- An ArkOS `boot.ini` was previously supplied containing:
+
+`setenv dtb_name "rk3326-odroidgo2-linux.dtb"`
+
+These are separate operating-system configurations.
+
+IMPORTANT: The EmuELEC DTB is known to work with the user's physical device under EmuELEC. That does not establish that it is compatible with an unrelated Linux kernel.
+
+Do not silently interchange DTBs between kernels or distributions.
+
+## 5.2 Hardware identification requirements
+
+Determine, using available device information:
+
+- Exact PCB revision.
+- SoC identification.
+- CPU architecture.
+- RAM capacity.
+- GPU.
+- Display controller.
+- Display resolution.
+- Display orientation.
+- Display initialization sequence.
+- Touchscreen status.
+- Audio codec.
+- Speaker configuration.
+- Headphone output.
+- Wi-Fi chipset.
+- Bluetooth availability.
+- Battery controller.
+- Charging controller.
+- Power-management IC.
+- Physical button mapping.
+- Analog stick mapping.
+- LED hardware, if present.
+- Storage and SD-card layout.
+- Available kernel drivers.
+
+Use actual hardware diagnostics, boot logs, device-tree inspection, sysfs, procfs and available source files.
+
+Do not invent hardware specifications.
+
+## 5.3 Hardware probe
+
+Inspect the existing:
+
+`hardware/probes/nova-r36ultra-probe.sh`
+
+Improve it where necessary.
+
+The diagnostic script should collect:
+
+- CPU information.
+- Memory information.
+- Kernel information.
+- Device-tree model and compatible strings.
+- Display information.
+- Framebuffer information.
+- Input devices.
+- Audio devices.
+- Network interfaces.
+- Wi-Fi chipset information.
+- Storage devices.
+- Battery information.
+- Available GPU drivers.
+- Kernel modules.
+- Relevant boot configuration.
+- System logs.
+
+Requirements:
+
+- Do not change boot configuration.
+- Do not modify GPIO states.
+- Do not flash firmware.
+- Do not alter partitions.
+- Clearly identify temporary files it creates.
+- Save diagnostic output to a clearly identified directory.
+- Support safe execution without root where possible.
+- Clearly indicate which diagnostics require root.
+
+Create:
+
+`documentation/R36-ULTRA-HARDWARE-IDENTIFICATION.md`
+
+Do not mark Phase 1 complete until the actual hardware evidence is sufficient.
+
+---
+
+# 6. PHASE 2 — DEFINE AND IMPLEMENT THE OPERATING SYSTEM FOUNDATION
+
+The operating system must be based on a lightweight Linux architecture.
+
+## 6.1 Required foundation
+
+Use:
+
+- Debian ARM64 where compatible with the hardware.
+- A suitable ARM Linux kernel.
+- A verified bootloader configuration.
+- A compatible device tree.
+- A minimal root filesystem.
+- Openbox for the desktop environment.
+- Lightweight native applications.
+- Systemd for service management where supported.
+
+Evaluate whether the existing dArkOSRE-R36 project is a suitable upstream foundation.
+
+Investigate its actual build process, kernel, root filesystem, overlays, supported board configurations, boot scripts and licensing.
+
+Do not assume that it is a complete source-based distribution.
+
+Determine whether the appropriate approach is:
+
+1. An adaptation of a compatible prebuilt Debian-based image.
+2. A reproducible image build from available source components.
+3. A hybrid approach using an upstream image and NOVA-specific overlays.
+
+Document why the chosen approach is technically appropriate.
+
+## 6.2 System architecture
+
+Define the complete boot sequence:
+
+Power on  
+→ Bootloader  
+→ Kernel  
+→ Device tree  
+→ Initramfs, if required  
+→ Root filesystem  
+→ Systemd  
+→ Hardware services  
+→ NOVA session manager  
+→ NOVA launcher
+
+Implement a proper system architecture rather than simply launching a web application.
+
+## 6.3 System services
+
+Implement the required services, including:
+
+- NOVA session manager.
+- Network management.
+- Audio management.
+- Controller/input management.
+- Display configuration.
+- Power management.
+- Storage management.
+- Logging.
+- Application launching.
+- Session recovery.
+
+Use systemd services and targets where appropriate.
+
+Each service must have:
+
+- Correct dependencies.
+- Appropriate startup order.
+- Restart behaviour where appropriate.
+- Logging.
+- Failure handling.
+- Shutdown behaviour.
+
+Do not create unnecessary always-running background services.
+
+---
+
+# 7. PHASE 3 — BUILD A REAL BOOTABLE NOVA OS IMAGE
+
+THIS IS A CRITICAL MISSING AREA OF THE CURRENT PROJECT.
+
+The repository documentation references:
+
+`boot/build/build-nova-image.sh`
+
+and:
+
+`boot/build/nova-build.conf`
+
+Verify whether these files exist.
+
+If they do not, implement them.
+
+Do not simply create empty files to satisfy documentation.
+
+## 7.1 Build system requirements
+
+Create a reproducible image-building pipeline.
+
+It must be capable of:
+
+1. Preparing the build environment.
+2. Validating dependencies.
+3. Downloading or obtaining approved base components.
+4. Verifying downloaded files.
+5. Preparing the root filesystem.
+6. Installing NOVA packages.
+7. Applying NOVA configuration.
+8. Preparing boot files.
+9. Installing appropriate kernel and device-tree components.
+10. Configuring partitions.
+11. Creating the disk image.
+12. Validating the image structure.
+13. Producing checksums.
+14. Producing a build manifest.
+15. Recording build logs.
+
+Use pinned versions or immutable references wherever practical.
+
+Never silently download an arbitrary kernel or DTB.
+
+Do not use an unverified device tree simply because its filename contains RK3326.
+
+## 7.2 Image format
+
+The final output must be suitable for writing to a microSD card.
+
+Required deliverables:
+
+- `.img`
+- `.img.xz`
+- SHA-256 checksum.
+- Build manifest.
+- Build log.
+- Version information.
+- Installation instructions.
+- Recovery instructions.
+
+Do not produce an Android APK, ISO, web bundle or simulator as a substitute for a bootable disk image.
+
+## 7.3 Partition layout
+
+Design and document a suitable partition layout.
+
+Consider:
+
+- Boot partition.
+- Root filesystem.
+- Writable persistent data.
+- User configuration.
+- ROM storage.
+
+The layout must be practical for the selected hardware and storage capacity.
+
+Do not allocate arbitrary partition sizes without justification.
+
+## 7.4 Build safety
+
+The build system must never automatically write to the user's physical microSD card.
+
+Image generation and physical flashing must be separate operations.
+
+Provide a clearly documented manual flashing procedure.
+
+## 7.5 Build validation
+
+Add:
+
+- Shell syntax checks.
+- ShellCheck where available.
+- Configuration validation.
+- Image partition validation.
+- Filesystem validation.
+- Required-file validation.
+- Dependency validation.
+- Checksum validation.
+- Build smoke tests.
+
+If the current environment cannot build the ARM image, do not pretend it can.
+
+Instead, complete the build scripts and configuration, test what can be tested, identify the missing environment requirements and provide exact commands for a supported Linux build machine.
+
+---
+
+# 8. PHASE 4 — ARCADE ENVIRONMENT
+
+The Arcade environment is the primary gaming interface.
+
+It should combine:
+
+- PlayStation Vita LiveArea-inspired presentation.
+- PlayStation-style game cover grid.
+- Modern handheld-console navigation.
+- Lightweight implementation suitable for limited hardware.
+
+The visual experience must be polished without sacrificing performance.
+
+## 8.1 Home screen
+
+Implement:
+
+- Attractive featured game section.
+- Recently played games.
+- Favourites.
+- Game collections.
+- Search.
+- Console filters.
+- Game library.
+- System status.
+- Date and time.
+- Battery status where available.
+- Wi-Fi status.
+- Navigation between Arcade, Music and Desktop.
+
+Show all games by default.
+
+Allow filtering by console.
+
+## 8.2 Game library
+
+Support:
+
+- ROM scanning.
+- Folder scanning.
+- Multiple console systems.
+- File extensions by emulator.
+- Duplicate detection.
+- Metadata retrieval.
+- Cover artwork.
+- Screenshots.
+- Game descriptions.
+- Release year.
+- Developer.
+- Publisher.
+- Genre.
+- Favourites.
+- Recently played.
+- Collections.
+- Search.
+- Sorting.
+
+Preserve existing ROM filenames and folder structures.
+
+Do not rename user ROMs automatically.
+
+Do not download copyrighted ROMs.
+
+## 8.3 Metadata system
+
+Preserve and improve:
+
+`arcade/metadata/providers.ts`
+
+Implement provider adapters for supported metadata services such as ScreenScraper and TheGamesDB.
+
+Requirements:
+
+- API key configuration.
+- Rate-limit handling.
+- Retry handling.
+- Timeout handling.
+- Local caching.
+- Offline fallback.
+- Duplicate request prevention.
+- Provider failure recovery.
+- User-configurable metadata preferences.
+
+Respect the terms and API restrictions of each provider.
+
+Do not make the entire library unusable when metadata services are unavailable.
+
+## 8.4 Artwork and visual presentation
+
+The interface should support:
+
+- High-quality cover images.
+- Background artwork.
+- Screenshots.
+- Game logos.
+- Game details.
+- Smooth selection transitions.
+- Focus animations.
+- Scroll animations.
+- Responsive layout.
+
+Use lazy loading and controlled image preloading.
+
+Do not load every high-resolution image into memory simultaneously.
+
+Avoid excessive blur, expensive transparency and heavy graphical effects.
+
+## 8.5 Game launching
+
+Preserve and improve:
+
+`arcade/launcher/launchGame.ts`
+
+Implement actual emulator integration.
+
+Determine the correct emulator executable and configuration for each supported system.
+
+Requirements:
+
+- Correct ROM path.
+- Correct emulator path.
+- Correct arguments.
+- Controller support.
+- Audio configuration.
+- Save-state preservation.
+- Clean exit handling.
+- Return to NOVA.
+- Failure reporting.
+
+Do not claim that an emulator works until it has been executed and tested.
+
+Do not replace original emulator configurations without backups.
+
+---
+
+# 9. PHASE 5 — MUSIC ENVIRONMENT
+
+The Music environment should feel like a modern interpretation of the classic iPod experience.
+
+The interface should be simple, elegant and fast.
+
+## 9.1 Music interface
+
+Implement:
+
+- Album artwork.
+- Album browsing.
+- Artist browsing.
+- Playlist browsing.
+- Track list.
+- Now Playing screen.
+- Playback controls.
+- Shuffle.
+- Repeat.
+- Progress indicator.
+- Volume.
+- Queue.
+- Search.
+- Recently played.
+- Favourites.
+- Music library.
+
+Use smooth, restrained animations.
+
+## 9.2 Local music playback
+
+Local music playback is mandatory.
+
+Support suitable formats according to the selected audio backend.
+
+Implement:
+
+- Folder scanning.
+- Metadata extraction.
+- Album artwork.
+- Playback queue.
+- Playback state.
+- Track transitions.
+- Seek.
+- Pause and resume.
+- Volume control.
+- Audio device selection.
+- Error handling.
+
+Evaluate MPD or another lightweight Linux audio backend.
+
+Preserve and improve:
+
+`music/musicEngine.ts`
+
+## 9.3 Streaming services
+
+Streaming is a required product goal, but integration must be technically and legally realistic.
+
+Evaluate:
+
+- Spotify.
+- YouTube Music.
+- Amazon Music.
+- YouTube.
+
+For each provider, document:
+
+1. Official API availability.
+2. Authentication method.
+3. DRM restrictions.
+4. Browser requirements.
+5. Linux ARM64 compatibility.
+6. Dependency requirements.
+7. Memory consumption.
+8. Offline limitations.
+9. Terms-of-service restrictions.
+
+Do not claim official integration if the provider does not support it.
+
+Do not bypass DRM or authentication.
+
+Do not embed private credentials in the source code.
+
+Use a provider-adapter architecture so unavailable services do not affect local playback.
+
+Implement only integrations that are technically supported and permitted.
+
+If a provider cannot be integrated directly, explain the limitation and implement the best compliant alternative, such as opening its supported web experience where feasible.
+
+## 9.4 YouTube
+
+Investigate a lightweight and legally compliant way to access YouTube.
+
+Ensure that:
+
+- Playback works within the supported environment.
+- Authentication is not compromised.
+- DRM is not bypassed.
+- User experience remains usable on the device.
+- Memory consumption is controlled.
+
+Do not assume a desktop browser is available inside the Music environment.
+
+---
+
+# 10. PHASE 6 — DESKTOP ENVIRONMENT
+
+The Desktop environment must provide a real lightweight Linux desktop.
+
+Use Openbox.
+
+Do not build a fake desktop interface that only imitates Linux.
+
+## 10.1 Desktop interface
+
+Implement:
+
+- Desktop background.
+- Application launcher.
+- Taskbar or panel.
+- System tray where practical.
+- Window management.
+- Application switching.
+- Wi-Fi indicator.
+- Battery indicator.
+- Audio indicator.
+- Date and time.
+- Settings access.
+- Shutdown and restart controls.
+
+## 10.2 Required applications
+
+Provide suitable lightweight applications for:
+
+- Web browsing.
+- YouTube.
+- File management.
+- Terminal.
+- Text editing.
+- Downloads.
+- Network management.
+- System settings.
+- Package management.
+
+Use ARM64-compatible software.
+
+Do not install unnecessary heavyweight applications.
+
+## 10.3 Controller and keyboard navigation
+
+The device is primarily a handheld controller-based device.
+
+Provide:
+
+- Controller navigation.
+- Keyboard navigation.
+- Optional mouse support.
+- Button mapping.
+- Shortcut configuration.
+- Reliable focus handling.
+
+Do not assume touchscreen support.
+
+Ensure that the Desktop remains usable even when no keyboard or mouse is attached.
+
+---
+
+# 11. PHASE 7 — SYSTEM-WIDE EXPERIENCE
+
+## 11.1 First boot
+
+Implement a complete first-boot setup.
+
+Include:
+
+- Welcome screen.
+- Device initialization.
+- Language selection.
+- Date and time.
+- Wi-Fi setup.
+- Network verification.
+- Controller test.
+- Button mapping.
+- Audio test.
+- Display configuration where supported.
+- Storage initialization.
+- User preferences.
+- Tutorial.
+- Completion screen.
+
+The first-boot process must be recoverable.
+
+Do not repeatedly show the setup wizard after successful completion.
+
+Store configuration persistently.
+
+## 11.2 Navigation
+
+Implement consistent navigation across all three environments.
+
+Requirements:
+
+- Predictable controller navigation.
+- Clear selection indicators.
+- Back navigation.
+- Home shortcut.
+- Environment switching.
+- Focus restoration.
+- Input conflict prevention.
+
+## 11.3 Boot animation
+
+Create a custom NOVA boot experience.
+
+Keep it lightweight.
+
+Do not delay the actual boot process unnecessarily.
+
+The boot screen must handle startup failures gracefully.
+
+## 11.4 RGB LEDs
+
+Investigate whether the physical hardware has controllable RGB LEDs.
+
+Do not assume that LEDs exist.
+
+If supported, implement:
+
+- Power indication.
+- Boot indication.
+- Charging indication.
+- Battery warning.
+- Activity indication.
+- User-configurable effects.
+
+If unsupported, disable the feature cleanly.
+
+## 11.5 Settings
+
+Provide a unified settings interface for:
+
+- Display.
+- Audio.
+- Network.
+- Controller.
+- Navigation.
+- Theme.
+- Storage.
+- Metadata providers.
+- Music providers.
+- Power.
+- System information.
+- Software updates.
+- About NOVA.
+
+---
+
+# 12. PHASE 8 — PERFORMANCE ENGINEERING
+
+The R36 Ultra has limited hardware resources.
+
+Performance is a core product requirement, not an optional enhancement.
+
+Use actual hardware measurements when available.
+
+## 12.1 Memory
+
+Measure:
+
+- Idle memory.
+- Arcade memory.
+- Music memory.
+- Desktop memory.
+- Emulator memory.
+- Peak memory.
+- Background service memory.
+
+Avoid unnecessary services.
+
+Avoid memory leaks.
+
+Avoid keeping unused artwork and application resources in memory.
+
+## 12.2 Graphics
+
+Evaluate available hardware acceleration.
+
+Determine whether the correct GPU driver and rendering backend are available.
+
+Prefer lightweight rendering technologies.
+
+Do not automatically assume OpenGL ES acceleration works.
+
+Test the actual device.
+
+Avoid Electron and unnecessarily heavy web runtimes for the primary system interface.
+
+Evaluate native SDL2/OpenGL ES or an appropriate lightweight existing frontend.
+
+Do not replace a working frontend without a demonstrated technical reason.
+
+## 12.3 Animation
+
+Animations should be:
+
+- Smooth.
+- Short.
+- Lightweight.
+- Interruptible.
+- Controller-friendly.
+
+Use restrained effects.
+
+Do not use continuous background animations that waste CPU and battery.
+
+## 12.4 Performance targets
+
+Treat these as engineering targets, not verified claims:
+
+- 60 FPS where hardware and rendering support allow it.
+- At least 30 FPS sustained for essential navigation where feasible.
+- Responsive controller input.
+- No unnecessary loading delays.
+- Controlled memory consumption.
+- No runaway background processes.
+
+Record actual measurements and report the testing conditions.
+
+---
+
+# 13. PHASE 9 — TESTING AND QUALITY ASSURANCE
+
+Testing must happen throughout development.
+
+Do not wait until the end.
+
+## 13.1 Automated testing
+
+Create and run tests for:
+
+- Navigation.
+- Session management.
+- ROM scanning.
+- Metadata providers.
+- Game launch planning.
+- Music playback state.
+- Streaming provider adapters.
+- Onboarding.
+- Settings persistence.
+- Configuration parsing.
+- Build scripts.
+- System services.
+
+Use the test framework already established by the repository where possible.
+
+Add tests for new functionality.
+
+## 13.2 Integration testing
+
+Test:
+
+- System startup.
+- Session startup.
+- Environment switching.
+- Application launching.
+- Application exit.
+- Wi-Fi configuration.
+- Audio configuration.
+- Storage access.
+- Controller navigation.
+- First-boot completion.
+- Shutdown.
+- Restart.
+- Recovery after application failure.
+
+## 13.3 Hardware testing
+
+When physical hardware is available, test:
+
+- Boot.
+- Display.
+- Orientation.
+- Brightness.
+- Controller.
+- Analog sticks.
+- Audio.
+- Wi-Fi.
+- Battery.
+- Charging.
+- Storage.
+- GPU acceleration.
+- Emulator launch.
+- Game exit.
+- Sleep and resume where supported.
+
+Record the exact device, software version, kernel and test result.
+
+## 13.4 Failure handling
+
+Every major feature must have a failure strategy.
+
+Examples:
+
+- Metadata server unavailable: use cache.
+- Wi-Fi unavailable: retain offline functionality.
+- Streaming provider unavailable: retain local music.
+- Emulator fails: return to Arcade and display an error.
+- Artwork unavailable: show a fallback.
+- Application crashes: return to NOVA session.
+- Configuration is invalid: preserve the last valid configuration or recover safely.
+
+---
+
+# 14. PHASE 10 — RELEASE ENGINEERING
+
+Prepare NOVA OS for actual installation and use.
+
+Required deliverables:
+
+1. Bootable image.
+2. Compressed image.
+3. SHA-256 checksum.
+4. Build manifest.
+5. Version information.
+6. Installation instructions.
+7. Recovery instructions.
+8. Hardware compatibility report.
+9. Known issues.
+10. Testing report.
+11. Build instructions.
+12. Release notes.
+
+Create:
+
+`documentation/INSTALLATION.md`
+
+`documentation/RELEASE-TEST-REPORT.md`
+
+`documentation/KNOWN-ISSUES.md`
+
+`documentation/BUILD-REPRODUCIBILITY.md`
+
+`documentation/USER-GUIDE.md`
+
+The release must clearly state:
+
+- What works.
+- What has been tested.
+- What is hardware verified.
+- What remains incomplete.
+- What hardware revisions are supported.
+- What risks or limitations remain.
+
+Do not call a release stable if critical boot or hardware functions are unverified.
+
+---
+
+# 15. REQUIRED PROJECT STRUCTURE
+
+Preserve the existing structure wherever practical.
+
+Create missing directories only when justified.
+
+A suggested architecture is:
+
+`boot/`
+- build/
+- kernel/
+- device-tree/
+- initramfs/
+- partitions/
+- image/
+
+`core/`
+- navigation/
+- services/
+- system/
+- hardware/
+- settings/
+
+`hardware/`
+- probes/
+- diagnostics/
+- device-profiles/
+
+`arcade/`
+- library/
+- launcher/
+- metadata/
+- frontend/
+- emulators/
+
+`music/`
+- engine/
+- providers/
+- library/
+- playback/
+- interface/
+
+`desktop/`
+- openbox/
+- applications/
+- configuration/
+- shortcuts/
+
+`onboarding/`
+- setup/
+- tutorial/
+- controller/
+
+`documentation/`
+- architecture/
+- hardware/
+- development/
+- testing/
+- releases/
+
+`scripts/`
+- build/
+- validation/
+- diagnostics/
+- maintenance/
+
+Do not reorganise the entire repository merely to match this suggested structure.
+
+---
+
+# 16. DEVELOPMENT EXECUTION STRATEGY
+
+Work in the following order.
+
+Do not skip critical dependencies.
+
+## STEP 1 — AUDIT
+
+Inspect the entire repository.
+
+Produce the engineering audit.
+
+Identify exact missing files and broken implementations.
+
+## STEP 2 — HARDWARE EVIDENCE
+
+Update hardware documentation with the known-working EmuELEC evidence.
+
+Inspect the supplied DTB and configuration if available in the repository or attachments.
+
+Clearly distinguish known facts from unverified assumptions.
+
+## STEP 3 — FINALISE ARCHITECTURE
+
+Choose the correct Linux foundation.
+
+Document the boot sequence.
+
+Document the hardware compatibility strategy.
+
+Define the image layout.
+
+## STEP 4 — IMPLEMENT THE BUILD PIPELINE
+
+Implement the missing build scripts and configuration.
+
+Add validation and reproducibility.
+
+Test every script that can be tested in the current environment.
+
+## STEP 5 — PRODUCE THE FIRST MINIMAL IMAGE
+
+Prioritise a minimal bootable Linux image.
+
+Initially, the image only needs:
+
+- Successful boot.
+- Correct display.
+- Working controller.
+- Working audio.
+- Network support where the chipset is supported.
+- NOVA session startup.
+- Safe shutdown.
+
+Do not wait for the complete Arcade, Music and Desktop environments before producing the minimal base.
+
+Do not sacrifice boot reliability to add visual features.
+
+## STEP 6 — INTEGRATE ARCADE
+
+Integrate existing library and launcher logic.
+
+Implement the actual frontend and emulator execution.
+
+## STEP 7 — INTEGRATE MUSIC
+
+Implement local music playback first.
+
+Then add verified streaming integrations.
+
+## STEP 8 — INTEGRATE DESKTOP
+
+Implement the real Openbox desktop and applications.
+
+## STEP 9 — COMPLETE SYSTEM EXPERIENCE
+
+Implement onboarding, navigation, settings, boot animation and hardware-dependent features.
+
+## STEP 10 — OPTIMISE
+
+Measure and improve performance.
+
+## STEP 11 — VALIDATE AND RELEASE
+
+Run automated tests.
+
+Perform available integration tests.
+
+Perform physical hardware tests when possible.
+
+Produce the final release artifacts only when they actually exist and have passed their applicable validation.
+
+---
+
+# 17. STRICT EXECUTION BEHAVIOUR
+
+You must work on the actual repository.
+
+Do not respond with only a development roadmap.
+
+Do not stop after generating documentation.
+
+Do not stop after creating a mockup.
+
+Do not repeatedly ask the user to approve ordinary non-destructive coding decisions.
+
+Use sound engineering judgement.
+
+If information is missing:
+
+1. Determine whether it can be obtained from existing code or diagnostics.
+2. Investigate available sources.
+3. Make a reversible implementation decision where safe.
+4. Clearly record any assumption.
+5. Ask the user only when a decision or physical action genuinely requires their input.
+
+If a tool, dependency, permission or environment limitation prevents implementation, state the exact limitation and continue with all independent work.
+
+If Google AI Studio cannot perform a full ARM Linux build, do not fabricate one. Complete the code and build pipeline, run the available checks, and provide exact instructions for running the remaining steps on a supported Linux machine.
+
+Do not silently abandon a phase.
+
+Do not repeatedly rewrite the master plan instead of implementing it.
+
+Do not spend time polishing the simulator while the actual bootable foundation is missing.
+
+Prioritise real operating-system functionality over presentation.
+
+---
+
+# 18. GIT AND CHANGE MANAGEMENT
+
+Before editing, inspect the current Git state.
+
+Never force-push.
+
+Never delete user changes.
+
+Never overwrite unrelated files.
+
+Make small, logically grouped commits if Git access and permissions allow.
+
+Use descriptive commit messages.
+
+Keep the repository buildable after each major change.
+
+If direct Git operations are unavailable, provide the complete changed files and exact patch instructions.
+
+At the end of each development stage, report:
+
+- Files created.
+- Files modified.
+- Files removed, if any, with justification.
+- Features implemented.
+- Tests executed.
+- Actual test results.
+- Remaining defects.
+- Hardware verification status.
+- Next blocking dependency.
+
+---
+
+# 19. MASTER STATUS DOCUMENT
+
+Continuously update:
+
+`documentation/NOVA-OS-MASTER-STATUS.md`
+
+Use the following status structure:
+
+| Phase | Description | Status |
+|---|---|---|
+| 1 | Hardware identification | Evidence-based status |
+| 2 | Linux foundation | Evidence-based status |
+| 3 | Bootable image pipeline | Evidence-based status |
+| 4 | Arcade | Evidence-based status |
+| 5 | Music | Evidence-based status |
+| 6 | Desktop | Evidence-based status |
+| 7 | Onboarding and system experience | Evidence-based status |
+| 8 | Performance and optimisation | Evidence-based status |
+| 9 | Testing and quality assurance | Evidence-based status |
+| 10 | Release engineering | Evidence-based status |
+
+For each phase include:
+
+- Completed work.
+- Incomplete work.
+- Tested work.
+- Hardware-verified work.
+- Blocking issues.
+- Exact next actions.
+
+Only mark an item complete when its acceptance criteria have been met.
+
+---
+
+# 20. ACCEPTANCE CRITERIA — WHAT COUNTS AS A COMPLETED NOVA OS
+
+NOVA OS is not complete merely because the source code compiles.
+
+The final system must satisfy the following requirements.
+
+### Operating system
+
+- [ ] Reproducible image build.
+- [ ] Valid bootable disk image.
+- [ ] Verified boot configuration.
+- [ ] Correct device-tree and kernel pairing.
+- [ ] Successful startup.
+- [ ] Reliable shutdown and restart.
+- [ ] Persistent user configuration.
+
+### Arcade
+
+- [ ] Functional game library.
+- [ ] ROM scanning.
+- [ ] Metadata and artwork.
+- [ ] Search and filtering.
+- [ ] Controller navigation.
+- [ ] Actual emulator launching.
+- [ ] Reliable return to NOVA.
+- [ ] Save and configuration preservation.
+
+### Music
+
+- [ ] Local music library.
+- [ ] Functional audio playback.
+- [ ] Playback queue.
+- [ ] Album artwork.
+- [ ] Playback controls.
+- [ ] Audio device integration.
+- [ ] Streaming integrations only where supported.
+
+### Desktop
+
+- [ ] Real Openbox session.
+- [ ] Window management.
+- [ ] File manager.
+- [ ] Terminal.
+- [ ] Browser.
+- [ ] Network settings.
+- [ ] System settings.
+- [ ] Controller navigation.
+- [ ] Keyboard and mouse support where available.
+
+### System experience
+
+- [ ] First-boot setup.
+- [ ] Controller configuration.
+- [ ] Unified navigation.
+- [ ] Wi-Fi management.
+- [ ] Audio management.
+- [ ] Battery and power management.
+- [ ] Settings persistence.
+- [ ] Recovery behaviour.
+
+### Quality
+
+- [ ] Automated tests pass.
+- [ ] Build validation passes.
+- [ ] No known critical boot defects.
+- [ ] Memory and performance measured.
+- [ ] Hardware tests documented.
+- [ ] Installation instructions complete.
+- [ ] Release image and checksum produced.
+
+A feature that has not been physically tested must remain labelled as not hardware verified.
+
+---
+
+# 21. IMMEDIATE COMMAND — START EXECUTION NOW
+
+Begin with the existing GitHub repository.
+
+Do not ask me to repeat the project vision.
+
+Do not give me another generic plan.
+
+Do not start a new project.
+
+Do not replace the current architecture without evidence.
+
+Your first response must briefly identify the current repository state and the first concrete implementation task.
+
+Then immediately begin executing the work.
+
+Your immediate priorities are:
+
+1. Complete the repository audit.
+2. Correct outdated hardware documentation using the known-working EmuELEC evidence.
+3. Investigate the actual Linux foundation and kernel/DTB compatibility.
+4. Complete Phase 2 architecture.
+5. Implement the missing Phase 3 image-building infrastructure.
+6. Run all available validations.
+7. Continue through the remaining phases without discarding existing implementations.
+
+**THE FINAL OBJECTIVE IS A REAL, LIGHTWEIGHT, REPRODUCIBLE, BOOTABLE AND FUNCTIONAL NOVA OS FOR THE PHYSICAL R36 ULTRA — NOT A SIMULATOR, NOT A MOCKUP, AND NOT JUST A DOCUMENTATION PROJECT.**
+
+Work methodically, implement actual functionality, test everything that can be tested, and report only results supported by evidence.

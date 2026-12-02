@@ -1,0 +1,19 @@
+# NOVA OS — R36 Ultra 32 GB microSD Reference Partition Layout (sfdisk template)
+#
+# Justification (usable 32 GB card ≈ 29.7 GiB / ~30,400 MiB):
+# - Sectors 0..32767 (first 16 MiB): RESERVED UNTOUCHED for Rockchip IDBLDR, U-Boot, and Trust images.
+# - Partition 1 (BOOT, 256 MiB, FAT32): Kernel Image, uInitrd, verified R36 Ultra DTB(s), boot.ini, recovery backups.
+# - Partition 2 (ROOTFS, 8192 MiB, Btrfs w/ zlib:1): Minimal Debian ARM64 OS, emulators, MPD, Openbox, /var/lib/nova SQLite & artwork cache (512 MiB cap).
+# - Partition 3 (EASYROMS, remainder ~21.3 GiB on 32 GB card, exFAT): Isolated user ROMs, saves, and local music (/roms/music); readable on Windows/macOS/Linux.
+
+label: dos
+unit: sectors
+
+# p1: BOOT (FAT32 LBA, type c), starts at 16 MiB (sector 32768), size 256 MiB (524288 sectors)
+start=32768, size=524288, type=c, bootable
+
+# p2: ROOTFS (Linux Btrfs, type 83), starts at 272 MiB (sector 557056), size 8192 MiB (16777216 sectors)
+start=557056, size=16777216, type=83
+
+# p3: EASYROMS (exFAT / NTFS type 7), starts at 8464 MiB (sector 17334272), expands to end of card
+start=17334272, type=7

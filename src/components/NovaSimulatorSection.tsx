@@ -1,232 +1,294 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Gamepad2,
   Music,
   Monitor,
   Sparkles,
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Repeat,
-  Heart,
-  Search,
-  Terminal,
-  FolderOpen,
-  Globe,
   Wifi,
-  Volume2,
-  Power,
-  ChevronRight,
-  ChevronLeft,
+  WifiOff,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
+  extractTitleAndRegion,
   filterAndSortGames,
-  type ArcadeGameRecord,
 } from '../../arcade/library/romScanner';
 import { buildEmulatorLaunchPlan } from '../../arcade/launcher/launchGame';
-import {
-  createInitialMusicState,
-  cycleRepeatMode,
-  nextTrack,
-  prevTrack,
-  selectActiveProvider,
-  STREAMING_PROVIDERS,
-  type MusicTrack,
-} from '../../music/musicEngine';
-import {
-  advanceOnboarding,
-  createOnboardingState,
-  previousOnboarding,
-  skipWifiAndAdvance,
-} from '../../onboarding/onboardingFlow';
+import { createInitialMusicState } from '../../music/musicEngine';
+import { createOnboardingState } from '../../onboarding/onboardingFlow';
 import { evaluateLedCapabilities } from '../../core/led/ledPolicy';
+import {
+  createInitialNavigationState,
+  reduceNavigation,
+  type NovaEnvironment,
+} from '../../core/navigation/navigationController';
+import {
+  SAMPLE_ARCADE_GAMES,
+  SAMPLE_MUSIC_TRACKS,
+  type NovaSampleGame,
+} from './nova/novaSampleCatalog';
+import { NovaArcadeView } from './nova/NovaArcadeView';
+import { NovaGameDetailView } from './nova/NovaGameDetailView';
+import { NovaMusicView } from './nova/NovaMusicView';
+import { NovaDesktopView } from './nova/NovaDesktopView';
+import { NovaOnboardingView } from './nova/NovaOnboardingView';
+import { NovaQuickMenu } from './nova/NovaQuickMenu';
 
-type SimEnv = 'arcade' | 'music' | 'desktop' | 'onboarding';
+type SimulatorTab = NovaEnvironment | 'onboarding';
 
-const DEMO_GAMES: ArcadeGameRecord[] = [
-  {
-    id: 'gba_metroid',
-    systemId: 'gba',
-    romPath: '/roms/gba/Metroid Fusion (USA).gba',
-    romFilename: 'Metroid Fusion (USA).gba',
-    title: 'Metroid Fusion',
-    normalizedTitle: 'metroid fusion',
-    region: 'USA',
-    coverPath: null,
-    isFavourite: true,
-    playCount: 14,
-    playtimeSeconds: 18420,
-    lastPlayedAt: '2026-12-02T07:10:00Z',
-    addedAt: '2026-11-18T12:00:00Z',
-    isPresent: true,
-  },
-  {
-    id: 'psx_wipeout',
-    systemId: 'psx',
-    romPath: '/roms/psx/WipEout 3 (Europe).chd',
-    romFilename: 'WipEout 3 (Europe).chd',
-    title: 'WipEout 3',
-    normalizedTitle: 'wipeout 3',
-    region: 'Europe',
-    coverPath: null,
-    isFavourite: true,
-    playCount: 22,
-    playtimeSeconds: 29100,
-    lastPlayedAt: '2026-12-01T21:40:00Z',
-    addedAt: '2026-11-15T10:00:00Z',
-    isPresent: true,
-  },
-  {
-    id: 'psp_lumines',
-    systemId: 'psp',
-    romPath: '/roms/psp/Lumines (USA).chd',
-    romFilename: 'Lumines (USA).chd',
-    title: 'Lumines',
-    normalizedTitle: 'lumines',
-    region: 'USA',
-    coverPath: null,
-    isFavourite: false,
-    playCount: 9,
-    playtimeSeconds: 9800,
-    lastPlayedAt: '2026-11-29T18:20:00Z',
-    addedAt: '2026-11-22T09:30:00Z',
-    isPresent: true,
-  },
-  {
-    id: 'snes_chrono',
-    systemId: 'snes',
-    romPath: '/roms/snes/Chrono Trigger (USA).sfc',
-    romFilename: 'Chrono Trigger (USA).sfc',
-    title: 'Chrono Trigger',
-    normalizedTitle: 'chrono trigger',
-    region: 'USA',
-    coverPath: null,
-    isFavourite: true,
-    playCount: 31,
-    playtimeSeconds: 51200,
-    lastPlayedAt: '2026-12-02T06:00:00Z',
-    addedAt: '2026-11-10T08:00:00Z',
-    isPresent: true,
-  },
-  {
-    id: 'nds_castlevania',
-    systemId: 'nds',
-    romPath: '/roms/nds/Castlevania - Order of Ecclesia (USA).nds',
-    romFilename: 'Castlevania - Order of Ecclesia (USA).nds',
-    title: 'Castlevania: Order of Ecclesia',
-    normalizedTitle: 'castlevania order of ecclesia',
-    region: 'USA',
-    coverPath: null,
-    isFavourite: false,
-    playCount: 6,
-    playtimeSeconds: 7400,
-    lastPlayedAt: '2026-11-25T14:00:00Z',
-    addedAt: '2026-11-24T11:00:00Z',
-    isPresent: true,
-  },
-  {
-    id: 'arcade_metal_slug',
-    systemId: 'arcade',
-    romPath: '/roms/arcade/mslugx.zip',
-    romFilename: 'mslugx.zip',
-    title: 'Metal Slug X',
-    normalizedTitle: 'metal slug x',
-    region: 'World',
-    coverPath: null,
-    isFavourite: true,
-    playCount: 19,
-    playtimeSeconds: 11300,
-    lastPlayedAt: '2026-11-30T19:00:00Z',
-    addedAt: '2026-11-20T16:00:00Z',
-    isPresent: true,
-  },
-];
-
-const DEMO_TRACKS: MusicTrack[] = [
-  { id: 't1', title: 'Aquatic Ambience', artist: 'David Wise', album: 'Donkey Kong Country', durationSec: 210, filePath: '/roms/music/01.flac', artworkColor: 'from-sky-600 to-slate-900' },
-  { id: 't2', title: 'Corridors of Time', artist: 'Yasunori Mitsuda', album: 'Chrono Trigger OST', durationSec: 185, filePath: '/roms/music/02.flac', artworkColor: 'from-indigo-600 to-slate-900' },
-  { id: 't3', title: 'Xpander (Edit)', artist: 'Sasha', album: 'WipEout 3 Soundtrack', durationSec: 242, filePath: '/roms/music/03.flac', artworkColor: 'from-cyan-600 to-slate-900' },
-];
-
-const SYSTEM_ACCENTS: Record<string, string> = {
-  gba: 'from-indigo-900/90 to-slate-950',
-  psx: 'from-sky-900/90 to-slate-950',
-  psp: 'from-cyan-900/90 to-slate-950',
-  snes: 'from-violet-900/90 to-slate-950',
-  nds: 'from-blue-900/90 to-slate-950',
-  arcade: 'from-amber-900/90 to-slate-950',
-};
+const ENV_CYCLE: NovaEnvironment[] = ['arcade', 'music', 'desktop'];
 
 export function NovaSimulatorSection() {
-  const [env, setEnv] = useState<SimEnv>('arcade');
-  const [games, setGames] = useState<ArcadeGameRecord[]>(DEMO_GAMES);
+  const [navState, setNavState] = useState(() => createInitialNavigationState('arcade'));
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  const [games, setGames] = useState<NovaSampleGame[]>(SAMPLE_ARCADE_GAMES);
+  const [isEmptyDemoMode, setIsEmptyDemoMode] = useState(false);
   const [systemFilter, setSystemFilter] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'alphabetical' | 'recent' | 'most-played'>('alphabetical');
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'recent' | 'alphabetical' | 'most-played'>('recent');
   const [arcadeQuery, setArcadeQuery] = useState('');
-  const [selectedGameId, setSelectedGameId] = useState<string>(DEMO_GAMES[0].id);
+  const [selectedGameId, setSelectedGameId] = useState<string>(SAMPLE_ARCADE_GAMES[0].id);
+  const [detailGameId, setDetailGameId] = useState<string | null>(null);
   const [launchNotice, setLaunchNotice] = useState<string | null>(null);
 
-  const [musicState, setMusicState] = useState(() => createInitialMusicState(DEMO_TRACKS));
+  const [musicState, setMusicState] = useState(() => createInitialMusicState(SAMPLE_MUSIC_TRACKS));
   const ledPolicy = useMemo(() => evaluateLedCapabilities([]), []);
   const [onboarding, setOnboarding] = useState(() =>
     createOnboardingState({ ledHardwareVerified: ledPolicy.joystickLedProfilesEnabled })
   );
-  const [desktopLog, setDesktopLog] = useState<string>('Openbox 720x720 session idle (on-demand only — never started at boot).');
 
-  const visibleGames = useMemo(
-    () => filterAndSortGames(games, { systemId: systemFilter, query: arcadeQuery, sortBy }),
-    [games, systemFilter, arcadeQuery, sortBy]
-  );
+  // Explicitly simulated host preview controls (never represented as real hardware telemetry)
+  const [wifiEnabled, setWifiEnabled] = useState(true);
+  const [volumePercent, setVolumePercent] = useState(80);
+  const [brightnessPercent, setBrightnessPercent] = useState(85);
 
-  const selectedGame = visibleGames.find((g) => g.id === selectedGameId) ?? visibleGames[0] ?? null;
-  const launchPlan = selectedGame
-    ? buildEmulatorLaunchPlan(selectedGame.systemId, selectedGame.romPath)
+  const activeTab: SimulatorTab = showOnboarding ? 'onboarding' : navState.activeEnv;
+
+  const activeGamesPool = isEmptyDemoMode ? [] : games;
+  const visibleGames = useMemo(() => {
+    const filtered = filterAndSortGames(activeGamesPool, {
+      systemId: systemFilter,
+      favouritesOnly,
+      query: arcadeQuery,
+      sortBy,
+    });
+    return filtered as NovaSampleGame[];
+  }, [activeGamesPool, systemFilter, favouritesOnly, arcadeQuery, sortBy]);
+
+  const selectedGame =
+    visibleGames.find((g) => g.id === selectedGameId) ?? visibleGames[0] ?? null;
+
+  const detailGame = detailGameId
+    ? games.find((g) => g.id === detailGameId) ?? null
     : null;
 
-  // Keyboard controller simulation (ArrowLeft / ArrowRight inside Arcade grid)
+  const activeLaunchPlan = (detailGame ?? selectedGame)
+    ? buildEmulatorLaunchPlan(
+        (detailGame ?? selectedGame)!.systemId,
+        (detailGame ?? selectedGame)!.romPath
+      )
+    : null;
+
+  const switchEnvironment = useCallback((target: SimulatorTab) => {
+    if (target === 'onboarding') {
+      setShowOnboarding(true);
+      setDetailGameId(null);
+      return;
+    }
+    setShowOnboarding(false);
+    setDetailGameId(null);
+    setNavState((prev) => reduceNavigation(prev, { type: 'SWITCH_ENV', target }));
+  }, []);
+
+  const handleSelectGame = useCallback((id: string) => {
+    setSelectedGameId(id);
+    setLaunchNotice(null);
+    setNavState((prev) => reduceNavigation(prev, { type: 'SET_FOCUS', env: 'arcade', focusId: id }));
+  }, []);
+
+  const handleLaunchGame = useCallback((game: NovaSampleGame) => {
+    const plan = buildEmulatorLaunchPlan(game.systemId, game.romPath);
+    if (!plan) {
+      setLaunchNotice(`No launcher mapped for system "${game.systemId}".`);
+      return;
+    }
+    setNavState((prev) =>
+      reduceNavigation(prev, { type: 'ENTER_GAMEPLAY', emulatorLabel: game.title })
+    );
+    setLaunchNotice(`SIMULATED EXEC → ${plan.emulatorCommand.join(' ')}`);
+    setGames((prev) =>
+      prev.map((g) =>
+        g.id === game.id
+          ? {
+              ...g,
+              playCount: g.playCount + 1,
+              lastPlayedAt: new Date().toISOString(),
+            }
+          : g
+      )
+    );
+  }, []);
+
+  const handleExitGameplay = useCallback(() => {
+    setNavState((prev) => reduceNavigation(prev, { type: 'EXIT_GAMEPLAY' }));
+    setLaunchNotice('Returned cleanly from simulated emulator session (perfnorm + focus restored).');
+  }, []);
+
+  const handleToggleFavourite = useCallback((id: string) => {
+    setGames((prev) => prev.map((g) => (g.id === id ? { ...g, isFavourite: !g.isFavourite } : g)));
+  }, []);
+
+  const handleAddCustomRom = useCallback((systemId: string, rawFilename: string) => {
+    const parsed = extractTitleAndRegion(rawFilename);
+    const id = `custom_${systemId}_${Date.now()}`;
+    const newGame: NovaSampleGame = {
+      id,
+      systemId,
+      romPath: `/roms/${systemId}/${rawFilename}`,
+      romFilename: rawFilename,
+      title: parsed.title,
+      normalizedTitle: parsed.normalizedTitle,
+      region: parsed.region,
+      coverPath: null,
+      isFavourite: false,
+      playCount: 0,
+      playtimeSeconds: 0,
+      lastPlayedAt: null,
+      addedAt: new Date().toISOString(),
+      isPresent: true,
+      meta: {
+        developer: 'User Imported ROM (Test)',
+        publisher: 'Local EASYROMS',
+        releaseYear: 'Unscraped',
+        genre: 'Local Backup',
+        players: '1 Player',
+        fileSizeLabel: 'Simulated Entry',
+        description:
+          'Added via live romScanner.extractTitleAndRegion() to verify clean title normalization and cover fallback rendering without network scraping.',
+        coverUrl: null,
+        galleryNote: 'Demonstrates automatic NOVA sleeve fallback for unscraped local ROMs.',
+      },
+    };
+    setIsEmptyDemoMode(false);
+    setGames((prev) => [newGame, ...prev]);
+    setSystemFilter('all');
+    setFavouritesOnly(false);
+    setSelectedGameId(id);
+  }, []);
+
+  // Unified Controller-First Keyboard Simulation (D-Pad, A/B, L1/R1, Home, Quick Menu)
   useEffect(() => {
-    if (env !== 'arcade' || visibleGames.length === 0) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (document.activeElement?.tagName === 'INPUT') return;
-      const idx = visibleGames.findIndex((g) => g.id === selectedGame?.id);
-      if (e.key === 'ArrowRight') {
-        setSelectedGameId(visibleGames[(idx + 1) % visibleGames.length].id);
-      } else if (e.key === 'ArrowLeft') {
-        setSelectedGameId(visibleGames[(idx - 1 + visibleGames.length) % visibleGames.length].id);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        setNavState((prev) => reduceNavigation(prev, { type: 'TOGGLE_QUICK_MENU' }));
+        return;
+      }
+
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        setShowOnboarding(false);
+        setDetailGameId(null);
+        setNavState((prev) => reduceNavigation(prev, { type: 'HOME' }));
+        return;
+      }
+
+      if (e.key === 'Escape' || e.key === 'Backspace') {
+        if (navState.gameplayInputLocked) {
+          e.preventDefault();
+          handleExitGameplay();
+          return;
+        }
+        if (navState.quickMenuOpen) {
+          e.preventDefault();
+          setNavState((prev) => reduceNavigation(prev, { type: 'BACK' }));
+          return;
+        }
+        if (detailGameId) {
+          e.preventDefault();
+          setDetailGameId(null);
+          return;
+        }
+      }
+
+      if (navState.quickMenuOpen || navState.gameplayInputLocked) return;
+
+      // L1 / R1 shoulder environment switching ([ / ])
+      if (e.key === '[' || e.key === ']') {
+        e.preventDefault();
+        const curIdx = ENV_CYCLE.indexOf(navState.activeEnv);
+        const delta = e.key === ']' ? 1 : -1;
+        const nextEnv = ENV_CYCLE[(curIdx + delta + ENV_CYCLE.length) % ENV_CYCLE.length];
+        switchEnvironment(nextEnv);
+        return;
+      }
+
+      // Arcade D-Pad grid navigation + Enter (A) to open detail view
+      if (activeTab === 'arcade' && !detailGameId && visibleGames.length > 0) {
+        const idx = visibleGames.findIndex((g) => g.id === selectedGame?.id);
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          handleSelectGame(visibleGames[(idx + 1) % visibleGames.length].id);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          handleSelectGame(visibleGames[(idx - 1 + visibleGames.length) % visibleGames.length].id);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          handleSelectGame(visibleGames[Math.min(idx + 3, visibleGames.length - 1)].id);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          handleSelectGame(visibleGames[Math.max(idx - 3, 0)].id);
+        } else if (e.key === 'Enter' && selectedGame) {
+          e.preventDefault();
+          setDetailGameId(selectedGame.id);
+        }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [env, visibleGames, selectedGame]);
 
-  const toggleFav = (id: string) => {
-    setGames((prev) => prev.map((g) => (g.id === id ? { ...g, isFavourite: !g.isFavourite } : g)));
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeTab,
+    detailGameId,
+    handleExitGameplay,
+    handleSelectGame,
+    navState.activeEnv,
+    navState.gameplayInputLocked,
+    navState.quickMenuOpen,
+    selectedGame,
+    switchEnvironment,
+    visibleGames,
+  ]);
 
   const currentTrack =
     musicState.currentIndex >= 0
       ? musicState.library.find((t) => t.id === musicState.queue[musicState.currentIndex]) ?? null
       : null;
 
-  const currentOnboardStep = onboarding.steps[onboarding.currentIndex];
-
   return (
     <div className="space-y-6">
+      {/* Section Header + Top Non-Reboot Switcher */}
       <div className="border-b border-white/[0.08] pb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
-            NOVA OS 720×720 Environment Simulator
+          <p className="font-mono text-[11px] uppercase tracking-wider text-sky-400">
+            R36 Ultra 1:1 Viewport · Interactive Host Preview
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">
+            NOVA OS 720×720 Interface
           </h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Host UI &amp; logic preview powered directly by NOVA OS&apos;s tested TypeScript engines (
+          <p className="mt-1.5 text-sm text-slate-400 max-w-2xl">
+            Live controller-first interface powered by NOVA&apos;s tested TypeScript engines (
+            <span className="font-mono text-slate-300">navigationController</span>,{' '}
             <span className="font-mono text-slate-300">romScanner</span>,{' '}
-            <span className="font-mono text-slate-300">musicEngine</span>,{' '}
-            <span className="font-mono text-slate-300">onboardingFlow</span>). Not an ARM hardware emulator.
+            <span className="font-mono text-slate-300">launchGame</span>,{' '}
+            <span className="font-mono text-slate-300">musicEngine</span>). Hardware sensors are explicitly labeled{' '}
+            <span className="font-mono text-amber-300">SIMULATED</span>.
           </p>
         </div>
 
-        {/* Unified Non-Reboot Environment Switcher */}
         <div
           role="tablist"
           aria-label="Switch NOVA OS environment without rebooting"
@@ -239,16 +301,16 @@ export function NovaSimulatorSection() {
             { id: 'onboarding' as const, label: 'First Boot', icon: Sparkles },
           ].map((tab) => {
             const Icon = tab.icon;
-            const active = env === tab.id;
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setEnv(tab.id)}
+                onClick={() => switchEnvironment(tab.id)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  active ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-400 hover:text-white'
+                  active ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -259,380 +321,259 @@ export function NovaSimulatorSection() {
         </div>
       </div>
 
-      {/* Main Split: 720x720 Square Handheld Viewport + Live Engine Inspector */}
+      {/* Main Split: 720x720 Handheld Display + Technical Engine Inspector */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
-        {/* Square 1:1 720x720 Viewport Simulation */}
+        {/* Square 720x720 Handheld Viewport */}
         <div className="xl:col-span-7 flex justify-center">
-          <div className="w-full max-w-[540px] aspect-square rounded-xl border border-white/[0.12] bg-[#0B0E14] flex flex-col overflow-hidden">
+          <div className="relative w-full max-w-[560px] aspect-square rounded-xl border border-white/[0.14] bg-[#07090D] flex flex-col overflow-hidden shadow-2xl">
             {/* Handheld Top System Bar */}
-            <div className="h-10 px-4 border-b border-white/[0.08] bg-[#0F131B] flex items-center justify-between text-[11px] text-slate-300">
-              <span className="font-semibold tracking-wide text-white">
-                NOVA · {env.toUpperCase()}
-              </span>
-              <div className="flex items-center gap-3 font-mono text-slate-400 tabular-nums">
-                <span>720×720</span>
-                <span>ALSA SPK_HP</span>
-                <span>BAT 84%</span>
+            <header className="h-9 px-3.5 border-b border-white/[0.08] bg-[#0B0E14] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-white">
+                  NOVA
+                </span>
+                <span className="text-slate-700">/</span>
+                <span className="font-mono text-[10px] tracking-widest uppercase text-sky-400">
+                  {detailGame ? 'ARCADE · DETAIL' : activeTab.toUpperCase()}
+                </span>
               </div>
-            </div>
 
-            {/* Viewport Content */}
-            <div className="flex-1 p-4 overflow-y-auto flex flex-col">
-              {env === 'arcade' && (
-                <div className="space-y-3.5 flex-1 flex flex-col">
-                  {/* Console Filter Bar + Search */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 overflow-x-auto">
-                      {['all', 'gba', 'psx', 'psp', 'snes', 'nds', 'arcade'].map((sys) => (
-                        <button
-                          key={sys}
-                          type="button"
-                          onClick={() => setSystemFilter(sys)}
-                          className={`rounded px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                            systemFilter === sys
-                              ? 'bg-sky-500/20 text-sky-300'
-                              : 'text-slate-400 hover:text-slate-100'
-                          }`}
-                        >
-                          {sys.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="relative w-36">
-                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500" />
-                      <input
-                        type="search"
-                        aria-label="Search Arcade games"
-                        value={arcadeQuery}
-                        onChange={(e) => setArcadeQuery(e.target.value)}
-                        placeholder="Search..."
-                        className="w-full rounded border border-white/[0.1] bg-[#090B0F] py-1 pl-6 pr-2 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+              <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                <span className="text-amber-300/90" title="Host browser preview — not real R36 Ultra sensor telemetry">
+                  SIM
+                </span>
+                {wifiEnabled ? (
+                  <Wifi className="h-3 w-3 text-slate-300" aria-label="Simulated Wi-Fi on" />
+                ) : (
+                  <WifiOff className="h-3 w-3 text-slate-600" aria-label="Simulated Wi-Fi off" />
+                )}
+                <span>VOL {volumePercent}%</span>
+                <span>720²</span>
+                <button
+                  type="button"
+                  aria-label="Open NOVA Quick Menu"
+                  onClick={() =>
+                    setNavState((prev) => reduceNavigation(prev, { type: 'TOGGLE_QUICK_MENU' }))
+                  }
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-sky-400/60 inline-flex items-center gap-1"
+                >
+                  <SlidersHorizontal className="h-2.5 w-2.5 text-sky-400" aria-hidden="true" />
+                  Menu
+                </button>
+              </div>
+            </header>
 
-                  {/* PlayStation-Style Cover Grid */}
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {visibleGames.map((game) => {
-                      const focused = selectedGame?.id === game.id;
-                      const grad = SYSTEM_ACCENTS[game.systemId] ?? 'from-slate-800 to-slate-950';
-                      return (
-                        <button
-                          key={game.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedGameId(game.id);
-                            setLaunchNotice(null);
-                          }}
-                          className={`group rounded-lg border p-2.5 text-left transition-transform duration-150 bg-gradient-to-br ${grad} ${
-                            focused
-                              ? 'border-sky-400 scale-[1.02]'
-                              : 'border-white/[0.08] hover:border-white/25'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
-                            <span>{game.systemId.toUpperCase()}</span>
-                            {game.isFavourite && <Heart className="h-3 w-3 text-rose-400 fill-rose-400" />}
-                          </div>
-                          <p className="mt-4 text-xs font-semibold text-white line-clamp-2 leading-snug">
-                            {game.title}
-                          </p>
-                          <p className="mt-1.5 text-[10px] text-slate-400 tabular-nums">
-                            {Math.round(game.playtimeSeconds / 3600)}h · {game.playCount} plays
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
+            {/* Simulated Active Emulator Input-Lock Banner */}
+            {navState.gameplayInputLocked && (
+              <div className="px-3.5 py-1.5 bg-amber-500/15 border-b border-amber-400/30 flex items-center justify-between gap-2 text-[10px] font-mono text-amber-200 shrink-0">
+                <span className="truncate">
+                  INPUT LOCKED · EMULATOR ACTIVE ({navState.activeEmulatorLabel})
+                </span>
+                <button
+                  type="button"
+                  onClick={handleExitGameplay}
+                  className="rounded bg-amber-400 px-2 py-0.5 font-semibold text-slate-950 hover:bg-amber-300 shrink-0"
+                >
+                  Exit Game
+                </button>
+              </div>
+            )}
 
-                  {/* PS Vita LiveArea-Inspired Detail Bar */}
-                  {selectedGame && (
-                    <div className="mt-auto rounded-lg border border-white/[0.1] bg-[#121722] p-3.5 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold text-white">{selectedGame.title}</p>
-                          <p className="text-[11px] font-mono text-slate-400 truncate max-w-[300px]">
-                            {selectedGame.romPath}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleFav(selectedGame.id)}
-                          aria-label={`Toggle favourite for ${selectedGame.title}`}
-                          className="rounded border border-white/[0.1] px-2 py-1 text-[11px] text-slate-200 hover:bg-white/[0.05]"
-                        >
-                          {selectedGame.isFavourite ? 'Favourited' : 'Favourite'}
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSortBy((s) =>
-                                s === 'alphabetical' ? 'recent' : s === 'recent' ? 'most-played' : 'alphabetical'
-                              )
-                            }
-                            className="text-sky-400 hover:text-sky-300"
-                          >
-                            Sort: {sortBy}
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLaunchNotice(
-                              launchPlan
-                                ? `Paused scraper → perfmax → ${launchPlan.emulatorCommand.join(' ')}`
-                                : 'No launcher mapped'
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-md bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-                        >
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          Launch Game
-                        </button>
-                      </div>
-                      {launchNotice && (
-                        <p className="font-mono text-[10px] text-emerald-300 break-all">
-                          {launchNotice}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+            {/* Primary 720x720 Active Environment Stage */}
+            {activeTab === 'arcade' && !detailGame && (
+              <NovaArcadeView
+                games={games}
+                visibleGames={visibleGames}
+                selectedGame={selectedGame}
+                systemFilter={systemFilter}
+                favouritesOnly={favouritesOnly}
+                sortBy={sortBy}
+                query={arcadeQuery}
+                isEmptyDemoMode={isEmptyDemoMode}
+                launchNotice={launchNotice}
+                onSelectGame={handleSelectGame}
+                onOpenDetail={(id) => {
+                  handleSelectGame(id);
+                  setDetailGameId(id);
+                }}
+                onLaunchGame={handleLaunchGame}
+                onToggleFavourite={handleToggleFavourite}
+                onSystemFilterChange={setSystemFilter}
+                onToggleFavouritesOnly={() => setFavouritesOnly((v) => !v)}
+                onCycleSort={() =>
+                  setSortBy((s) =>
+                    s === 'recent' ? 'alphabetical' : s === 'alphabetical' ? 'most-played' : 'recent'
+                  )
+                }
+                onQueryChange={setArcadeQuery}
+                onToggleEmptyDemoMode={() => setIsEmptyDemoMode((v) => !v)}
+                onAddCustomRom={handleAddCustomRom}
+              />
+            )}
 
-              {env === 'music' && (
-                <div className="space-y-4 flex-1 flex flex-col">
-                  {/* iPod-Inspired Now Playing */}
-                  {currentTrack && (
-                    <div className="rounded-lg border border-white/[0.08] bg-[#121722] p-4 flex items-center gap-4">
-                      <div
-                        className={`h-20 w-20 rounded-lg bg-gradient-to-br ${currentTrack.artworkColor} border border-white/10 flex items-center justify-center shrink-0`}
-                      >
-                        <Music className="h-7 w-7 text-white/80" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-white truncate">{currentTrack.title}</p>
-                        <p className="text-xs text-slate-300 truncate">{currentTrack.artist}</p>
-                        <p className="text-[11px] text-slate-400 truncate">{currentTrack.album}</p>
-                        <div className="mt-2.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label="Previous track"
-                            onClick={() => setMusicState((s) => prevTrack(s))}
-                            className="rounded border border-white/10 p-1.5 text-slate-200 hover:bg-white/[0.06]"
-                          >
-                            <SkipBack className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={musicState.isPlaying ? 'Pause music' : 'Play music'}
-                            onClick={() => setMusicState((s) => ({ ...s, isPlaying: !s.isPlaying }))}
-                            className="rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 inline-flex items-center gap-1"
-                          >
-                            {musicState.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                            {musicState.isPlaying ? 'Pause' : 'Play'}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Next track"
-                            onClick={() => setMusicState((s) => nextTrack(s))}
-                            className="rounded border border-white/10 p-1.5 text-slate-200 hover:bg-white/[0.06]"
-                          >
-                            <SkipForward className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMusicState((s) => ({ ...s, repeat: cycleRepeatMode(s.repeat) }))
-                            }
-                            className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-white"
-                          >
-                            <Repeat className="h-3 w-3" />
-                            {musicState.repeat}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+            {activeTab === 'arcade' && detailGame && (
+              <NovaGameDetailView
+                game={detailGame}
+                launchPlan={activeLaunchPlan}
+                gameplayLocked={navState.gameplayInputLocked}
+                onBack={() => setDetailGameId(null)}
+                onLaunch={handleLaunchGame}
+                onExitGameplay={handleExitGameplay}
+                onToggleFavourite={handleToggleFavourite}
+              />
+            )}
 
-                  {/* Honest Single-Active Streaming Provider Selector */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-slate-200">
-                      Audio Source (One Active Provider at a Time)
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {STREAMING_PROVIDERS.map((p) => {
-                        const active = musicState.activeProvider === p.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => setMusicState((s) => selectActiveProvider(s, p.id))}
-                            className={`rounded-lg border p-2.5 text-left transition-colors ${
-                              active
-                                ? 'border-sky-400 bg-sky-500/10'
-                                : 'border-white/[0.08] bg-[#11151C] hover:border-white/20'
-                            }`}
-                          >
-                            <p className="text-xs font-semibold text-white">{p.name}</p>
-                            <p
-                              className={`mt-1 text-[10px] font-medium ${
-                                p.arm64Support === 'Supported Offline'
-                                  ? 'text-emerald-400'
-                                  : p.arm64Support === 'Unsupported Natively'
-                                    ? 'text-rose-400'
-                                    : 'text-amber-300'
-                              }`}
-                            >
-                              {p.arm64Support}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
+            {activeTab === 'music' && (
+              <NovaMusicView
+                musicState={musicState}
+                volumePercent={volumePercent}
+                onChangeMusicState={setMusicState}
+                onChangeVolume={setVolumePercent}
+              />
+            )}
 
-              {env === 'desktop' && (
-                <div className="space-y-4 flex-1 flex flex-col">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-slate-200">
-                      Debian Trixie · Openbox Launcher (On-Demand)
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setEnv('arcade')}
-                      className="text-xs font-medium text-sky-400 hover:text-sky-300"
-                    >
-                      Return to Arcade
-                    </button>
-                  </div>
+            {activeTab === 'desktop' && (
+              <NovaDesktopView
+                wifiEnabled={wifiEnabled}
+                volumePercent={volumePercent}
+                brightnessPercent={brightnessPercent}
+                ledHardwareVerified={ledPolicy.joystickLedProfilesEnabled}
+                onReturnToArcade={() => switchEnvironment('arcade')}
+                onToggleWifi={() => setWifiEnabled((v) => !v)}
+                onChangeVolume={setVolumePercent}
+                onChangeBrightness={setBrightnessPercent}
+              />
+            )}
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {[
-                      { label: 'File Manager (PCManFM)', cmd: 'pcmanfm /roms', icon: FolderOpen },
-                      { label: 'Terminal (LXTerminal)', cmd: 'lxterminal', icon: Terminal },
-                      { label: 'Browser (On-Demand)', cmd: 'x-www-browser (1GB RAM aware)', icon: Globe },
-                      { label: 'Wi-Fi Manager (nmtui)', cmd: 'lxterminal -e nmtui', icon: Wifi },
-                      { label: 'Audio Mixer (ALSA)', cmd: 'lxterminal -e alsamixer', icon: Volume2 },
-                      { label: 'Shutdown / Reboot', cmd: 'systemctl poweroff / reboot', icon: Power },
-                    ].map((app) => {
-                      const Icon = app.icon;
-                      return (
-                        <button
-                          key={app.label}
-                          type="button"
-                          onClick={() => setDesktopLog(`Openbox exec → ${app.cmd}`)}
-                          className="rounded-lg border border-white/[0.08] bg-[#11151C] p-3 text-left hover:border-sky-400/50 transition-colors flex items-center gap-2.5"
-                        >
-                          <Icon className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
-                          <span className="text-xs font-medium text-slate-100">{app.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+            {activeTab === 'onboarding' && (
+              <NovaOnboardingView
+                onboarding={onboarding}
+                onChangeOnboarding={setOnboarding}
+                onFinishToArcade={() => switchEnvironment('arcade')}
+              />
+            )}
 
-                  <div className="mt-auto rounded-md border border-white/[0.08] bg-[#090B0F] p-3 font-mono text-[11px] text-slate-300">
-                    {desktopLog}
-                  </div>
-                </div>
-              )}
+            {/* Persistent Hardware Controller Legend Footer */}
+            <footer className="h-8 px-3.5 border-t border-white/[0.08] bg-[#0B0E14] flex items-center justify-between gap-2 font-mono text-[9px] text-slate-500 shrink-0">
+              <div className="flex items-center gap-2.5 truncate">
+                <span>
+                  <strong className="text-slate-300">↑↓←→</strong> Move
+                </span>
+                <span>
+                  <strong className="text-slate-300">Enter (A)</strong> Details
+                </span>
+                <span>
+                  <strong className="text-slate-300">Esc (B)</strong> Back
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span>
+                  <strong className="text-slate-300">[ / ]</strong> L1/R1
+                </span>
+                <span>
+                  <strong className="text-slate-300">M</strong> Menu
+                </span>
+              </div>
+            </footer>
 
-              {env === 'onboarding' && (
-                <div className="flex-1 flex flex-col justify-between space-y-4">
-                  <div>
-                    <p className="font-mono text-[11px] text-sky-400 tabular-nums">
-                      Step {onboarding.currentIndex + 1} of {onboarding.steps.length} · Offline Capable
-                    </p>
-                    <h2 className="mt-2 text-lg font-semibold text-white">
-                      {currentOnboardStep.title}
-                    </h2>
-                    <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                      {currentOnboardStep.summary}
-                    </p>
-                    <p className="mt-3 text-[11px] text-slate-400">
-                      LED test step automatically omitted because <span className="font-mono">ledPolicy</span> reports
-                      joystick LEDs unverified on R36 Ultra.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/[0.08]">
-                    <button
-                      type="button"
-                      disabled={onboarding.currentIndex === 0}
-                      onClick={() => setOnboarding((s) => previousOnboarding(s))}
-                      className="inline-flex items-center gap-1 rounded border border-white/10 px-3 py-1.5 text-xs text-slate-300 disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      Back
-                    </button>
-                    <div className="flex items-center gap-2">
-                      {currentOnboardStep.id === 'wifi' && (
-                        <button
-                          type="button"
-                          onClick={() => setOnboarding((s) => skipWifiAndAdvance(s))}
-                          className="rounded border border-white/15 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/[0.05]"
-                        >
-                          Skip Offline
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setOnboarding((s) => advanceOnboarding(s))}
-                        className="inline-flex items-center gap-1 rounded bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-                      >
-                        {onboarding.completed ? 'Completed' : 'Next'}
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            {/* Controller Quick Menu Overlay */}
+            {navState.quickMenuOpen && (
+              <NovaQuickMenu
+                activeEnv={activeTab}
+                wifiEnabled={wifiEnabled}
+                volumePercent={volumePercent}
+                brightnessPercent={brightnessPercent}
+                ledEnabled={ledPolicy.joystickLedProfilesEnabled}
+                onSwitchEnv={switchEnvironment}
+                onToggleWifi={() => setWifiEnabled((v) => !v)}
+                onChangeVolume={setVolumePercent}
+                onChangeBrightness={setBrightnessPercent}
+                onClose={() => setNavState((prev) => reduceNavigation(prev, { type: 'BACK' }))}
+              />
+            )}
           </div>
         </div>
 
-        {/* Right Column: Shared Engine & Memory Contract */}
-        <aside className="xl:col-span-5 rounded-lg border border-white/[0.08] bg-[#11151C] p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-white">Live Engine &amp; Service Contract</h2>
-          <p className="text-xs leading-relaxed text-slate-400">
-            Every interaction inside the 720×720 square viewport calls the same pure TypeScript modules tested via{' '}
-            <span className="font-mono text-slate-200">node:test</span>:
-          </p>
-          <dl className="divide-y divide-white/[0.06] text-xs">
-            <div className="py-2.5 flex justify-between gap-3">
-              <dt className="text-slate-400">Active Environment</dt>
-              <dd className="font-mono text-sky-300">{env}</dd>
+        {/* Right Column: Live Engine Contract & Audited dArkOS Integration Telemetry */}
+        <aside className="xl:col-span-5 space-y-4">
+          <div className="rounded-lg border border-white/[0.08] bg-[#11151C] p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Live Runtime Engine State</h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                Directly reflects NOVA OS&apos;s tested pure TypeScript modules and audited{' '}
+                <span className="font-mono text-slate-300">dArkOSRE-R36</span> device profile.
+              </p>
             </div>
-            <div className="py-2.5 flex justify-between gap-3">
-              <dt className="text-slate-400">Arcade Library Index</dt>
-              <dd className="font-mono text-slate-200 tabular-nums">{visibleGames.length} / {games.length} ROMs</dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-3">
-              <dt className="text-slate-400">Music Provider</dt>
-              <dd className="font-mono text-slate-200">{musicState.activeProvider}</dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-3">
-              <dt className="text-slate-400">Joystick LED Policy</dt>
-              <dd className="font-mono text-rose-400">
-                {ledPolicy.joystickLedProfilesEnabled ? 'Enabled' : 'Disabled (Safe-Off)'}
-              </dd>
-            </div>
-            <div className="py-2.5 flex justify-between gap-3">
-              <dt className="text-slate-400">Wi-Fi Offline Setup</dt>
-              <dd className="font-mono text-slate-200">
-                {onboarding.wifiSkipped ? 'Skipped Offline' : 'Not skipped yet'}
-              </dd>
-            </div>
-          </dl>
-          <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
-            Keyboard shortcut: press <kbd className="font-mono text-slate-300">←</kbd> /{' '}
-            <kbd className="font-mono text-slate-300">→</kbd> in Arcade to test controller tile focus.
-          </p>
+
+            <dl className="divide-y divide-white/[0.06] text-xs">
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Session Environment</dt>
+                <dd className="font-mono text-sky-300">{activeTab}</dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Saved Arcade Focus ID</dt>
+                <dd className="font-mono text-slate-200 truncate max-w-[180px]">
+                  {navState.focusByEnv.arcade}
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Gameplay Input Lock</dt>
+                <dd
+                  className={`font-mono ${
+                    navState.gameplayInputLocked ? 'text-amber-300' : 'text-emerald-400'
+                  }`}
+                >
+                  {navState.gameplayInputLocked ? 'LOCKED (EMULATOR)' : 'UNLOCKED (UI)'}
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Indexed Sample Titles</dt>
+                <dd className="font-mono text-slate-200 tabular-nums">
+                  {visibleGames.length} / {activeGamesPool.length} ROMs
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Active Audio Source</dt>
+                <dd className="font-mono text-slate-200">
+                  {musicState.activeProvider} ({musicState.isPlaying ? 'playing' : 'paused'})
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Current Track</dt>
+                <dd className="font-mono text-slate-300 truncate max-w-[180px]">
+                  {currentTrack ? currentTrack.title : 'None'}
+                </dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Joystick LED Policy</dt>
+                <dd className="font-mono text-rose-400">
+                  {ledPolicy.joystickLedProfilesEnabled ? 'Enabled' : 'Disabled (Safe-Off)'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="rounded-lg border border-white/[0.08] bg-[#11151C] p-5 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Audited dArkOSRE-R36 Integration
+            </h3>
+            <ul className="space-y-2 text-xs text-slate-400 leading-relaxed">
+              <li>
+                <span className="font-mono text-slate-200">r36-ultra-profile.json</span>: Maps audited{' '}
+                <span className="font-mono text-slate-300">GO-Super Gamepad</span> (16 buttons, 4 axes) &amp; ALSA{' '}
+                <span className="font-mono text-slate-300">SPK_HP</span> default while keeping raw GPIO LEDs disabled.
+              </li>
+              <li>
+                <span className="font-mono text-slate-200">systemProfiles.ts</span>: Preserves{' '}
+                <span className="font-mono text-slate-300">/roms/&lt;system&gt;</span> folder compatibility and{' '}
+                <span className="font-mono text-slate-300">perfmax / perfnorm</span> launch hooks from{' '}
+                <span className="font-mono text-slate-300">es_systems.cfg</span>.
+              </li>
+              <li>
+                <span className="font-mono text-amber-300">Honesty Boundary</span>: Browser preview validates UI &amp; pure TypeScript state; physical Mali-G31 rendering, ALSA jack switch, and DTB rotation still require real R36 Ultra hardware.
+              </li>
+            </ul>
+          </div>
         </aside>
       </div>
     </div>

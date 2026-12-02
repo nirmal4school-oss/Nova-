@@ -1,0 +1,24 @@
+# NOVA OS — Handheld Controller-to-Desktop Input Mapping (gptokeyb) (Phase 6)
+# Enables full Openbox navigation on R36 Ultra without an external keyboard or mouse.
+
+back = esc
+start = alt+space
+a = mouse_left
+b = mouse_right
+x = enter
+y = tab
+l1 = alt+tab
+r1 = alt+f4
+l2 = pageup
+r2 = pagedown
+up = up
+down = down
+left = left
+right = right
+left_analog_up = mouse_movement_up
+left_analog_down = mouse_movement_down
+left_analog_left = mouse_movement_left
+left_analog_right = mouse_movement_right
+mouse_scale = 512
+mouse_delay = 16
+deadzone = 3000

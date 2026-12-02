@@ -1,0 +1,11 @@
+{
+  "mode": "validate-stage",
+  "version": "0.2.0-alpha",
+  "target": "R36-ULTRA",
+  "boardCandidate": "GR36S-MB V1.4-2025-07-30 / UDT R36Ultra",
+  "stagedFiles": 37,
+  "stagedSymlinks": 5,
+  "diskImageAssembled": false,
+  "hardwareVerified": false,
+  "validatedAtUtc": "2026-12-02T17:26:48Z"
+}

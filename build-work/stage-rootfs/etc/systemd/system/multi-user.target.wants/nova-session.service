@@ -1,0 +1,19 @@
+[Unit]
+Description=NOVA OS Unified Session & Environment Coordinator
+After=local-fs.target nova-audio.service nova-boot-splash.service network.target
+Wants=nova-audio.service nova-power.service mpd.service
+Conflicts=emulationstation.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/nova/bin/nova-session-manager.sh arcade
+ExecStop=/opt/nova/bin/nova-session-manager.sh shutdown
+ExecReload=/opt/nova/bin/nova-session-manager.sh recover
+TimeoutStartSec=20
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

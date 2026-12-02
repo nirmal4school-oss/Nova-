@@ -6,6 +6,14 @@ export type VerificationStatus =
   | 'unknown'
   | 'unsupported';
 
+export type EvidenceLevel =
+  | 'Implemented'
+  | 'Unit Tested'
+  | 'Integration Tested'
+  | 'Emulator / VM Tested'
+  | 'Verified on Physical Hardware'
+  | 'Blocked by Missing Hardware Evidence';
+
 export type PhaseStatus =
   | 'NOT STARTED'
   | 'IN PROGRESS'
@@ -46,11 +54,21 @@ export interface PhaseTrackerItem {
   number: number;
   title: string;
   status: PhaseStatus;
+  evidenceLevel: EvidenceLevel;
   hardwareVerified: boolean;
   buildVerified: boolean;
   testSummary: string;
+  testFiles: string[];
   deliverables: string[];
   blocker: string | null;
+}
+
+export interface HardwareGateChecklistItem {
+  id: string;
+  gate: string;
+  status: 'Pending Physical Device' | 'Partially Observed (EmuELEC Only)';
+  exactCommand: string;
+  whyRequired: string;
 }
 
 export interface CrossOsBootDiffRow {
@@ -73,120 +91,235 @@ export const UPSTREAM_REPO_META = {
   gitGr36EntryFound: 'GR36-MB V1.1-20250422',
 };
 
+export const HARDWARE_GATE_CHECKLIST: HardwareGateChecklistItem[] = [
+  {
+    id: 'gate-dtb',
+    gate: '1. Binary EmuELEC / Stock DTB Dump',
+    status: 'Pending Physical Device',
+    exactCommand: 'cp /flash/rk3326-evb-lp3-v12-linux.dtb /tmp/  # read-only copy, then upload to DTB Inspector',
+    whyRequired: 'Required to extract exact panel init sequence, RK817 PMIC phandles, and GPIO pinout without guessing.',
+  },
+  {
+    id: 'gate-board',
+    gate: '2. Exact Board Revision & SoC Verification',
+    status: 'Pending Physical Device',
+    exactCommand: 'cat /proc/cpuinfo && tr "\\0" "\\n" < /proc/device-tree/model',
+    whyRequired: 'Confirms GR36S-MB V1.4-2025-07-30 and prevents R36 Ultra X or V1.1 clone mismatch.',
+  },
+  {
+    id: 'gate-ram-storage',
+    gate: '3. RAM Capacity & Storage Topology (eMMC Check)',
+    status: 'Pending Physical Device',
+    exactCommand: 'head -n 5 /proc/meminfo && lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINT',
+    whyRequired: 'Rules out 512 MB RAM clones and checks for internal eMMC before partitioning any microSD.',
+  },
+  {
+    id: 'gate-display-gpu',
+    gate: '4. 720×720 Panel Rotation & GPU Driver Stack',
+    status: 'Partially Observed (EmuELEC Only)',
+    exactCommand: 'cat /sys/class/drm/*/modes && lsmod | grep -iE "mali|panfrost|drm"',
+    whyRequired: 'Resolves EmuELEC fbcon=rotate:3 vs dArkOS rotate:0 conflict and locks libmali vs Panfrost renderer.',
+  },
+  {
+    id: 'gate-wifi-bt',
+    gate: '5. Wi-Fi & Bluetooth Chipset Identification',
+    status: 'Pending Physical Device',
+    exactCommand: 'lsusb && cat /sys/bus/sdio/devices/*/uevent 2>/dev/null && rfkill list',
+    whyRequired: 'Verifies exact Realtek/Broadcom firmware blob needed from upstream firmware pack.',
+  },
+  {
+    id: 'gate-input-audio',
+    gate: '6. Gamepad Keycodes & ALSA SPK_HP Switch',
+    status: 'Partially Observed (EmuELEC Only)',
+    exactCommand: 'cat /proc/bus/input/devices && aplay -l && amixer scontrols',
+    whyRequired: 'Confirms GO-Super Gamepad FN/Menu codes and RK817 speaker/headphone jack auto-switching under Debian.',
+  },
+  {
+    id: 'gate-leds-power',
+    gate: '7. Battery Fuel Gauge & Safe LED Sysfs Inventory',
+    status: 'Pending Physical Device',
+    exactCommand: 'ls -la /sys/class/leds/ /sys/class/power_supply/ && grep -H . /sys/class/power_supply/*/{status,capacity}',
+    whyRequired: 'Keeps unverified joystick LEDs locked safe-off until real sysfs nodes are confirmed.',
+  },
+];
+
 export const MASTER_PHASES: PhaseTrackerItem[] = [
   {
     number: 1,
-    title: 'Hardware & Upstream Audit',
+    title: 'Hardware & Upstream dArkOSRE-R36 Audit',
     status: 'BLOCKED',
+    evidenceLevel: 'Blocked by Missing Hardware Evidence',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: 'FDT binary parser (3/3) + Evidence parser (6/6) + probe bash -n passed',
+    testSummary: 'FDT v17 binary parser (3/3), Evidence parser (6/6), probe bash -n, and live dArkOS audit complete.',
+    testFiles: ['src/utils/fdtParser.test.ts', 'src/utils/evidenceParser.test.ts'],
     deliverables: [
+      'documentation/DARKOS-INTEGRATION-AUDIT.md',
       'documentation/phase1-upstream-audit.md',
-      'documentation/phase1-dtb-comparison.md',
-      'documentation/hardware-compatibility.md',
       'hardware/probes/nova-r36ultra-probe.sh',
-      'hardware/probes/inspect-dtb.ts',
+      'hardware/device-profiles/r36-ultra-profile.json',
     ],
-    blocker: 'Binary rk3326-evb-lp3-v12-linux.dtb not attached; live nova-r36ultra-probe.sh output pending.',
+    blocker: 'Binary rk3326-evb-lp3-v12-linux.dtb & live nova-r36ultra-probe.sh output from physical unit pending.',
   },
   {
     number: 2,
-    title: 'NOVA OS Architecture & Bootable Base',
+    title: 'Bootable Base & Session Manager Architecture',
     status: 'BLOCKED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
-    buildVerified: false,
-    testSummary: 'nova-session-manager.sh bash -n passed; systemd unit authored',
+    buildVerified: true,
+    testSummary: 'NovaRuntime + session manager + systemd boot-order dependency tests pass; hardware boot blocked.',
+    testFiles: ['core/runtime/novaRuntime.integration.test.ts', 'boot/build/buildPipeline.test.ts'],
     deliverables: [
-      'documentation/architecture.md',
+      'core/runtime/novaRuntime.ts',
       'core/navigation/nova-session-manager.sh',
       'core/navigation/systemd/nova-session.service',
     ],
-    blocker: 'Depends on Phase 1 DTB + GPU stack (libmali vs Panfrost) and external x86_64 Linux host.',
+    blocker: 'Physical Debian/dArkOS DTB & GPU driver lock awaits Phase 1 hardware gate.',
   },
   {
     number: 3,
-    title: 'Reproducible Build System',
-    status: 'BLOCKED',
+    title: 'Reproducible Build System & x86_64 CI',
+    status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
-    buildVerified: false,
-    testSummary: 'build-nova-image.sh bash -n & --dry-run executed (honestly flags gVisor host limit)',
+    buildVerified: true,
+    testSummary: '--validate-stage unprivileged staging, CLI guards, SHA-256 fetch checks, and GitHub Actions CI verified.',
+    testFiles: ['boot/build/buildPipeline.test.ts'],
     deliverables: [
       'boot/build/nova-build.conf',
       'boot/build/build-nova-image.sh',
-      'documentation/build-guide.md',
-      'documentation/recovery.md',
+      '.github/workflows/nova-os-ci.yml',
+      'boot/partitions/r36-ultra-32gb.sfdisk.tmpl',
     ],
-    blocker: 'Requires external x86_64 Linux host with /dev/loop*, kpartx, btrfs-progs, exfatprogs, qemu-aarch64-static.',
+    blocker: 'Raw .img.xz disk assembly requires external x86_64 Linux host or workflow_dispatch CI run.',
   },
   {
     number: 4,
-    title: 'Arcade Environment',
+    title: 'Core Services, Settings & Unified Navigation',
     status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: 'ROM scanner (4/4) + Metadata/Cache adapters (3/3) + 720x720 Simulator verified',
-    deliverables: [
-      'arcade/library/schema.sql',
-      'arcade/library/romScanner.ts',
-      'arcade/metadata/providers.ts',
-      'arcade/launcher/launchGame.ts',
+    testSummary: 'Atomic settings + .bak recovery, navigation focus memory, input lock, and systemd units tested.',
+    testFiles: [
+      'core/settings/settingsStore.test.ts',
+      'core/navigation/navigationController.test.ts',
+      'core/runtime/novaRuntime.integration.test.ts',
     ],
-    blocker: 'Native ARM64 renderer lock awaits Phase 1 GPU driver proof.',
+    deliverables: [
+      'core/settings/settingsStore.ts',
+      'core/navigation/navigationController.ts',
+      'core/services/nova-audio-init.sh',
+      'core/services/nova-power-monitor.sh',
+    ],
+    blocker: 'Physical ALSA SPK_HP jack switching & RK817 battery sysfs readings pending hardware.',
   },
   {
     number: 5,
-    title: 'Music Environment',
+    title: 'Arcade Environment & Retro Cover UI',
     status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: 'Music queue/repeat/provider engine (3/3) + ARM64 streaming matrix authored',
-    deliverables: [
-      'music/musicEngine.ts',
-      'music/streaming-compatibility.md',
+    testSummary: 'ROM scanner, FS scanner, HTTP scraper/429 retry, launcher crash recovery, & LiveArea/XMB 720² UI tested.',
+    testFiles: [
+      'arcade/library/romScanner.test.ts',
+      'arcade/library/fsRomScanner.test.ts',
+      'arcade/metadata/httpScraper.test.ts',
+      'arcade/launcher/launchGame.test.ts',
     ],
-    blocker: 'Physical ALSA SPK_HP routing & 1 GB RAM streaming benchmarks require hardware.',
+    deliverables: [
+      'arcade/emulators/systemProfiles.ts',
+      'arcade/launcher/runEmulator.ts',
+      'src/components/nova/NovaArcadeView.tsx',
+      'src/components/nova/NovaGameDetailView.tsx',
+    ],
+    blocker: 'Native Mali-G31 60 Hz frame pacing & RetroArch physical controller verification pending.',
   },
   {
     number: 6,
-    title: 'Desktop Environment (Openbox)',
-    status: 'IMPLEMENTED',
+    title: 'Music Environment (iPod / Hi-Fi + MPD)',
+    status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: 'Openbox rc.xml, menu.xml, autostart authored; on-demand switcher wired',
+    testSummary: 'Live TCP MpdClient tests, offline library scanner, repeat/queue logic, & honest streaming policy tested.',
+    testFiles: ['music/musicEngine.test.ts', 'music/playback/mpdClient.test.ts'],
     deliverables: [
-      'desktop/openbox/rc.xml',
-      'desktop/openbox/menu.xml',
-      'desktop/openbox/autostart',
+      'music/musicEngine.ts',
+      'music/playback/mpdClient.ts',
+      'music/playback/mpd.conf',
+      'src/components/nova/NovaMusicView.tsx',
     ],
-    blocker: 'ARM64 X11/Openbox 720x720 scaling & browser RAM footprint unverified on hardware.',
+    blocker: 'Physical RK817 audio playback & 1 GB RAM background playback test pending hardware.',
   },
   {
     number: 7,
-    title: 'System Experience & Hardware Integration',
+    title: 'Desktop Environment (On-Demand Openbox)',
     status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: 'Onboarding offline flow & LED safety policy (2/2) passed',
+    testSummary: 'Openbox rc.xml/menu.xml/autostart/tint2rc staged in --validate-stage & session switcher tested.',
+    testFiles: ['boot/build/buildPipeline.test.ts', 'core/runtime/novaRuntime.integration.test.ts'],
     deliverables: [
-      'onboarding/onboardingFlow.ts',
-      'core/led/ledPolicy.ts',
+      'desktop/openbox/rc.xml',
+      'desktop/openbox/tint2rc',
+      'desktop/shortcuts/controller-desktop.gptk',
+      'src/components/nova/NovaDesktopView.tsx',
     ],
-    blocker: 'Physical brightness sysfs, controller keycodes, and LED sysfs unverified.',
+    blocker: 'X11/Openbox 720×720 DPI scaling & browser RAM footprint require physical hardware check.',
   },
   {
     number: 8,
-    title: 'Testing, Optimisation & Release',
-    status: 'IN PROGRESS',
+    title: 'Onboarding, Safe-Off LED Policy & Visual System',
+    status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
+    hardwareVerified: false,
+    buildVerified: true,
+    testSummary: 'Offline onboarding persistence/replay, LED safe-off policy, & NOVA Visual Design System verified.',
+    testFiles: ['onboarding/onboardingFlow.test.ts', 'core/runtime/novaRuntime.integration.test.ts'],
+    deliverables: [
+      'documentation/NOVA-VISUAL-DESIGN-SYSTEM.md',
+      'onboarding/onboardingFlow.ts',
+      'core/led/ledPolicy.ts',
+      'src/components/nova/NovaQuickMenu.tsx',
+    ],
+    blocker: 'Physical brightness sysfs & verified LED GPIO inventory pending hardware.',
+  },
+  {
+    number: 9,
+    title: 'Automated Verification & Browser UI Audit',
+    status: 'TESTED',
+    evidenceLevel: 'Integration Tested',
+    hardwareVerified: false,
+    buildVerified: true,
+    testSummary: '41/41 node:test assertions, validate-nova-repo.sh (7 stages), tsc --noEmit, & Playwright Chromium verified.',
+    testFiles: ['scripts/validation/validate-nova-repo.sh'],
+    deliverables: [
+      'scripts/validation/validate-nova-repo.sh',
+      'documentation/RELEASE-TEST-REPORT.md',
+      'documentation/KNOWN-ISSUES.md',
+    ],
+    blocker: 'Real ARM64 QEMU/device cold-boot & thermal soak benchmarks pending.',
+  },
+  {
+    number: 10,
+    title: 'Physical Flashing & Signed Release Gate',
+    status: 'BLOCKED',
+    evidenceLevel: 'Blocked by Missing Hardware Evidence',
     hardwareVerified: false,
     buildVerified: false,
-    testSummary: 'All software unit tests, shell syntax, TypeScript & headless browser checks executed',
+    testSummary: 'Safe flash-nova-sd.sh script authored with --dry-run and system-disk refusal guards.',
+    testFiles: ['scripts/build/flash-nova-sd.sh'],
     deliverables: [
-      'documentation/NOVA-OS-MASTER-STATUS.md',
-      'documentation/testing.md',
-      'documentation/release-notes.md',
+      'scripts/build/flash-nova-sd.sh',
+      'documentation/INSTALLATION.md',
+      'documentation/USER-GUIDE.md',
+      'documentation/recovery.md',
     ],
-    blocker: 'Physical cold boot, FPS, RAM, battery, thermal & SHA256 image release tests pending.',
+    blocker: 'Strictly BLOCKED until all 7 Phase 1 hardware gates pass and a separate test SD card is validated.',
   },
 ];
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=NOVA OS Lightweight Battery & Power Guard
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/opt/nova/bin/nova-power-monitor.sh
+Restart=on-failure
+RestartSec=10
+Nice=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
