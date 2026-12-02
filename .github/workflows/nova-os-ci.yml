@@ -53,7 +53,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies (bun.lock project — no package-lock.json required)
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --noaudit --no-fund
 
       - name: Run TypeScript strict type-check
         run: npx tsc --noEmit
