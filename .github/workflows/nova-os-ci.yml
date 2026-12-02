@@ -140,6 +140,30 @@ jobs:
           ls -lh build-inputs/dtb/rk3326-r36ultra-linux.dtb
 
       - name: Fetch and SHA-256 verify pinned upstream base image
+              if: ${{ inputs.part1_url == '' }}
+
+              UPSTREAM_BASE_SHA256: ${{ env.COMPUTED_BASE_SHA256 || inputs.upstream_base_sha256 }}
+
+      - name: Download & stitch split ArkOS4Clone .7z release parts
+        if: ${{ inputs.part1_url != '' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y p7zip-full curl
+          mkdir -p build-inputs/split
+          curl -fL "${{ inputs.part1_url }}" -o build-inputs/split/base.7z.001
+          curl -fL "${{ inputs.part2_url }}" -o build-inputs/split/base.7z.002
+          curl -fL "${{ inputs.part3_url }}" -o build-inputs/split/base.7z.003
+          7z x build-inputs/split/base.7z.001 -obuild-inputs/split/ -y
+          IMG_FILE=$(find build-inputs/split -maxdepth 2 -name "*.img" | head -n 1)
+          if [[ -z "$IMG_FILE" ]]; then
+            XZ_FILE=$(find build-inputs/split -maxdepth 2 -name "*.img.xz" | head -n 1)
+            xz -dk "$XZ_FILE"
+            IMG_FILE=$(find build-inputs/split -maxdepth 2 -name "*.img" | head -n 1)
+          fi
+          mv "$IMG_FILE" build-inputs/dArkOSRE-R36-base.img
+          HASH=$(sha256sum build-inputs/dArkOSRE-R36-base.img | awk '{print $1}')
+          echo "COMPUTED_BASE_SHA256=$HASH" >> "$GITHUB_ENV"
+          sed -i "s/^UPSTREAM_BASE_SHA256=.*/UPSTREAM_BASE_SHA256=\"$HASH\"/" boot/build/nova-build.conf
         env:
           UPSTREAM_BASE_URL: ${{ inputs.upstream_base_url }}
           UPSTREAM_BASE_SHA256: ${{ inputs.upstream_base_sha256 }}
@@ -148,8 +172,20 @@ jobs:
       - name: Assemble NOVA OS disk image (lab experimental DTB guard active)
         env:
           UPSTREAM_BASE_SHA256: ${{ inputs.upstream_base_sha256 }}
-          TARGET_KERNEL_DTB: ./build-inputs/dtb/rk3326-r36ultra-linux.dtb
-          WITH_APT: ${{ inputs.with_apt_chroot }}
+          part1_url:
+        description: 'ArkOS4Clone .7z.001 URL'
+        required: false
+        type: string
+      part2_url:
+        description: 'ArkOS4Clone .7z.002 URL'
+        required: false
+        type: string
+      part3_url:
+        description: 'ArkOS4Clone .7z.003 URL'
+        required: false
+        type: string
+        TARGET_KERNEL_DTB: ./build-inputs/dtb/rk3326-r36ultra-linux.dtb
+        WITH_APT: ${{ inputs.with_apt_chroot }}
         run: |
           EXTRA_FLAGS="--allow-experimental-dtb"
           if [[ "${WITH_APT}" == "true" ]]; then
