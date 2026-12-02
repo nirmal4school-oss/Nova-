@@ -1,8 +1,7 @@
 [Unit]
 Description=NOVA OS Unified Session & Environment Coordinator
-After=local-fs.target nova-audio.service nova-boot-splash.service network.target
+After=local-fs.target nova-audio.service nova-boot-splash.service
 Wants=nova-audio.service nova-power.service mpd.service
-Conflicts=emulationstation.service
 
 [Service]
 Type=oneshot
