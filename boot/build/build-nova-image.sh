@@ -464,33 +464,46 @@ echo "[3/8] Mounting BOOT and ROOTFS partitions..."
 mount "${PART_BOOT}" "${MNT_BOOT}"
 mount "${PART_ROOT}" "${MNT_ROOT}"
 
-echo "[4/8] Validating preserved boot files (never altering U-Boot sectors or unverified boot.ini)..."
-echo "BOOT partition layout:"
-find "${MNT_BOOT}" -maxdepth 3 -ls
-
-for required_boot in Image uInitrd; do
-  FOUND_BOOT="$(find "${MNT_BOOT}" -maxdepth 3 -name "${required_boot}" -print -quit)"
-  if [[ -z "${FOUND_BOOT}" ]]; then
-    echo "ERROR: Expected upstream boot file missing from BOOT partition: ${required_boot}" >&2
-    exit 14
+echo "[4/8] Configuring & validating R36 Ultra boot files on BOOT partition..."
+# 1. Locate kernel Image (may reside on BOOT or inside ROOTFS/boot on unconfigured ArkOS4Clone releases)
+FOUND_IMAGE="$(find "${MNT_BOOT}" -maxdepth 3 -name "Image" -print -quit)"
+if [[ -z "${FOUND_IMAGE}" ]]; then
+  FOUND_IMAGE="$(find "${MNT_ROOT}/boot" -maxdepth 2 -name "Image*" -type f -print -quit 2>/dev/null || true)"
+  if [[ -n "${FOUND_IMAGE}" ]]; then
+    cp -v "${FOUND_IMAGE}" "${MNT_BOOT}/Image"
+    FOUND_IMAGE="${MNT_BOOT}/Image"
   fi
-  echo "OK: Found ${required_boot} at ${FOUND_BOOT}"
-done
-
-FOUND_BOOT_CFG="$(find "${MNT_BOOT}" -maxdepth 3 \( -name "boot.ini" -o -name "extlinux.conf" \) -print -quit)"
-if [[ -z "${FOUND_BOOT_CFG}" ]]; then
-  echo "ERROR: Expected upstream boot config (boot.ini or extlinux.conf) missing from BOOT partition" >&2
+fi
+if [[ -z "${FOUND_IMAGE}" ]]; then
+  echo "ERROR: Kernel Image not found on BOOT or ROOTFS/boot." >&2
   exit 14
 fi
-echo "OK: Found boot config at ${FOUND_BOOT_CFG}"
+echo "OK: Kernel Image ready at ${FOUND_IMAGE}"
 
+# 2. Verify uInitrd
+FOUND_UINITRD="$(find "${MNT_BOOT}" -maxdepth 3 -name "uInitrd" -print -quit)"
+if [[ -z "${FOUND_UINITRD}" ]]; then
+  echo "ERROR: Expected upstream boot file missing from BOOT partition: uInitrd" >&2
+  exit 14
+fi
+echo "OK: Found uInitrd at ${FOUND_UINITRD}"
+
+# 3. Apply R36 Ultra boot.ini from ArkOS4Clone consoles/r36ultra if root boot.ini is not yet selected
+if [[ ! -f "${MNT_BOOT}/boot.ini" ]] && [[ -f "${MNT_BOOT}/consoles/r36ultra/boot.ini" ]]; then
+  cp -v "${MNT_BOOT}/consoles/r36ultra/boot.ini" "${MNT_BOOT}/boot.ini"
+fi
+FOUND_BOOT_CFG="$(find "${MNT_BOOT}" -maxdepth 3 \( -name "boot.ini" -o -name "extlinux.conf" \) -print -quit)"
+if [[ -z "${FOUND_BOOT_CFG}" ]]; then
+  echo "ERROR: Expected boot config (boot.ini or extlinux.conf) missing from BOOT partition" >&2
+  exit 14
+fi
+echo "OK: Boot config ready at ${FOUND_BOOT_CFG}"
+
+# 4. Install verified R36 Ultra DTB to BOOT root and consoles/r36ultra
 if [[ -f "${TARGET_KERNEL_DTB}" ]]; then
   cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/${TARGET_DTB_INSTALL_NAME}"
-  if [[ -d "${MNT_BOOT}/dArkOS/consoles/r36ultra" ]]; then
-    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/dArkOS/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
-  fi
-  if [[ -d "${MNT_BOOT}/ArkOS/consoles/r36ultra" ]]; then
-    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/ArkOS/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
+  if [[ -d "${MNT_BOOT}/consoles/r36ultra" ]]; then
+    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
   fi
 fi
 if [[ -f "${TARGET_UBOOT_DTB}" ]]; then
