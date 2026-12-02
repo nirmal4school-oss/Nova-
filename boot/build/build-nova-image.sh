@@ -465,14 +465,33 @@ mount "${PART_BOOT}" "${MNT_BOOT}"
 mount "${PART_ROOT}" "${MNT_ROOT}"
 
 echo "[4/8] Validating preserved boot files (never altering U-Boot sectors or unverified boot.ini)..."
-for required_boot in Image uInitrd boot.ini; do
-  if [[ ! -f "${MNT_BOOT}/${required_boot}" ]]; then
+echo "BOOT partition layout:"
+find "${MNT_BOOT}" -maxdepth 3 -ls
+
+for required_boot in Image uInitrd; do
+  FOUND_BOOT="$(find "${MNT_BOOT}" -maxdepth 3 -name "${required_boot}" -print -quit)"
+  if [[ -z "${FOUND_BOOT}" ]]; then
     echo "ERROR: Expected upstream boot file missing from BOOT partition: ${required_boot}" >&2
     exit 14
   fi
+  echo "OK: Found ${required_boot} at ${FOUND_BOOT}"
 done
+
+FOUND_BOOT_CFG="$(find "${MNT_BOOT}" -maxdepth 3 \( -name "boot.ini" -o -name "extlinux.conf" \) -print -quit)"
+if [[ -z "${FOUND_BOOT_CFG}" ]]; then
+  echo "ERROR: Expected upstream boot config (boot.ini or extlinux.conf) missing from BOOT partition" >&2
+  exit 14
+fi
+echo "OK: Found boot config at ${FOUND_BOOT_CFG}"
+
 if [[ -f "${TARGET_KERNEL_DTB}" ]]; then
   cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/${TARGET_DTB_INSTALL_NAME}"
+  if [[ -d "${MNT_BOOT}/dArkOS/consoles/r36ultra" ]]; then
+    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/dArkOS/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
+  fi
+  if [[ -d "${MNT_BOOT}/ArkOS/consoles/r36ultra" ]]; then
+    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/ArkOS/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
+  fi
 fi
 if [[ -f "${TARGET_UBOOT_DTB}" ]]; then
   cp -v "${TARGET_UBOOT_DTB}" "${MNT_BOOT}/rg351v-uboot.dtb"
