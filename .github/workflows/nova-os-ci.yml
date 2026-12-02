@@ -6,8 +6,20 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
-    inputs:
-      build_disk_image:
+    inputs: (part1_url, part2_url, part3_url):
+    part1_url:
+    description: 'ArkOS4Clone .7z.001 URL'
+    required: false
+    type: string
+    part2_url:
+    description: 'ArkOS4Clone .7z.002 URL'
+    required: false
+    type: string
+    part3_url:
+    description: 'ArkOS4Clone .7z.003 URL'
+    required: false
+    type: string
+    build_disk_image:
         description: "Run privileged x86_64 image assembly (requires pinned base URL + SHA-256; NEVER flashes hardware)"
         type: boolean
         default: false
