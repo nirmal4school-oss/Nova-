@@ -100,11 +100,21 @@ test('NovaRuntime end-to-end: transitions, focus restoration, ROM edge cases, em
     assert.equal(mpdErr.ok, false);
     assert.equal(runtime.getSnapshot().musicState.isPlaying, false);
 
-    // 7. Session restart preserves persisted settings & focus without re-running onboarding
+    // 7. Settings environment + Theme switching persists across session restart and resets cleanly
+    const toSettings = await runtime.switchEnvironment('settings');
+    assert.equal(toSettings.ok, true);
+    assert.equal((await readFile(path.join(stateDir, 'active_environment'), 'utf8')).trim(), 'settings');
+    await runtime.setTheme('cartoon', { reducedMotion: false });
+    assert.equal(runtime.getSnapshot().settings.theme.themeId, 'cartoon');
+
     await runtime.restartSession();
     assert.equal(runtime.getSnapshot().settings.firstBootCompleted, true);
+    assert.equal(runtime.getSnapshot().settings.theme.themeId, 'cartoon');
     assert.equal(runtime.getSnapshot().navigation.focusByEnv.arcade, 'gba_metroid_focus');
     assert.equal(runtime.getSnapshot().onboarding.completed, true);
+
+    await runtime.resetThemeToDefault();
+    assert.equal(runtime.getSnapshot().settings.theme.themeId, 'nova-classic');
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

@@ -40,14 +40,17 @@
     <item label="Task &amp; RAM Monitor (htop)">
       <action name="Execute"><command>lxterminal -e htop</command></action>
     </item>
+    <item label="Package Manager (Debian APT / nova-pkg)">
+      <action name="Execute"><command>lxterminal -e bash -c '/opt/nova/bin/nova-pkg.sh installed | less'</command></action>
+    </item>
     <item label="Wi-Fi Manager (nmtui)">
       <action name="Execute"><command>lxterminal -e nmtui</command></action>
     </item>
     <item label="Audio Mixer (alsamixer)">
       <action name="Execute"><command>lxterminal -e alsamixer</command></action>
     </item>
-    <item label="Storage &amp; System Info">
-      <action name="Execute"><command>lxterminal -e bash -c '/opt/nova/bin/nova-sysctl.sh sysinfo; /opt/nova/bin/nova-sysctl.sh storage; read -n1 -r -p "Press any key..."'</command></action>
+    <item label="GPU &amp; System Diagnostics">
+      <action name="Execute"><command>lxterminal -e bash -c '/opt/nova/bin/nova-sysctl.sh gpu; /opt/nova/bin/nova-sysctl.sh diagnostics; /opt/nova/bin/nova-sysctl.sh storage; read -n1 -r -p "Press any key..."'</command></action>
     </item>
     <separator label="Power"/>
     <item label="Restart Device">

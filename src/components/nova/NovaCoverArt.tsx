@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { getEmulatorSystemProfile } from '../../../arcade/emulators/systemProfiles';
 
 interface NovaCoverArtProps {
@@ -7,6 +8,7 @@ interface NovaCoverArtProps {
   region?: string | null;
   className?: string;
   compact?: boolean;
+  style?: CSSProperties;
 }
 
 /**
@@ -20,6 +22,7 @@ export function NovaCoverArt({
   region,
   className = '',
   compact = false,
+  style,
 }: NovaCoverArtProps) {
   const profile = getEmulatorSystemProfile(systemId);
   const label = profile?.shortLabel ?? systemId.toUpperCase();
@@ -27,7 +30,7 @@ export function NovaCoverArt({
 
   if (coverUrl) {
     return (
-      <div className={`relative overflow-hidden bg-[#0B0E14] ${className}`}>
+      <div className={`relative overflow-hidden bg-[#0B0E14] ${className}`} style={style}>
         <img
           src={coverUrl}
           alt={`${title} cover artwork`}
@@ -48,6 +51,7 @@ export function NovaCoverArt({
       style={{
         backgroundImage:
           'linear-gradient(155deg, rgba(255,255,255,0.04) 0%, rgba(11,14,20,0.92) 60%, rgba(7,9,13,1) 100%)',
+        ...style,
       }}
     >
       {/* Subtle architectural corner lines — industrial hardware sleeve */}

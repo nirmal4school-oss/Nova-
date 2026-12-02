@@ -8,7 +8,7 @@
  * - Exposes Quick Menu overlay toggle for brightness, volume, Wi-Fi, and environment switch.
  */
 
-export type NovaEnvironment = 'arcade' | 'music' | 'desktop';
+export type NovaEnvironment = 'arcade' | 'music' | 'desktop' | 'settings';
 
 export interface NavigationState {
   activeEnv: NovaEnvironment;
@@ -38,6 +38,7 @@ export function createInitialNavigationState(
       arcade: 'all-games-0',
       music: 'now-playing',
       desktop: 'launcher-files',
+      settings: 'themes',
     },
     quickMenuOpen: false,
     gameplayInputLocked: false,

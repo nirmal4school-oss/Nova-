@@ -11,6 +11,11 @@
 
 import { mkdir, readFile, rename, writeFile, copyFile, access } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  DEFAULT_THEME_ID,
+  isValidThemeId,
+  type NovaThemeId,
+} from '../theme/themeEngine.ts';
 
 export interface NovaSettings {
   schemaVersion: 1;
@@ -40,9 +45,11 @@ export interface NovaSettings {
     hapticsEnabled: boolean;
   };
   theme: {
-    mode: 'dark-minimal';
+    themeId: NovaThemeId;
+    mode: 'dark-minimal' | 'retro-neon' | 'cartoon' | 'pastel' | 'minimal';
     accent: 'ice-blue' | 'silver' | 'amber';
     reducedMotion: boolean;
+    autoPerformanceFallback: boolean;
   };
   storage: {
     romsRoot: string;
@@ -94,9 +101,11 @@ export const DEFAULT_NOVA_SETTINGS: NovaSettings = {
     hapticsEnabled: false,
   },
   theme: {
+    themeId: DEFAULT_THEME_ID,
     mode: 'dark-minimal',
     accent: 'ice-blue',
     reducedMotion: false,
+    autoPerformanceFallback: true,
   },
   storage: {
     romsRoot: '/roms',
@@ -171,9 +180,18 @@ export function validateAndMergeSettings(raw: unknown): NovaSettings {
       hapticsEnabled: typeof c.hapticsEnabled === 'boolean' ? c.hapticsEnabled : DEFAULT_NOVA_SETTINGS.controller.hapticsEnabled,
     },
     theme: {
-      mode: 'dark-minimal',
+      themeId: isValidThemeId(t.themeId) ? t.themeId : DEFAULT_THEME_ID,
+      mode: pick(
+        t.mode,
+        ['dark-minimal', 'retro-neon', 'cartoon', 'pastel', 'minimal'] as const,
+        'dark-minimal'
+      ),
       accent: pick(t.accent, ['ice-blue', 'silver', 'amber'] as const, 'ice-blue'),
       reducedMotion: typeof t.reducedMotion === 'boolean' ? t.reducedMotion : DEFAULT_NOVA_SETTINGS.theme.reducedMotion,
+      autoPerformanceFallback:
+        typeof t.autoPerformanceFallback === 'boolean'
+          ? t.autoPerformanceFallback
+          : DEFAULT_NOVA_SETTINGS.theme.autoPerformanceFallback,
     },
     storage: {
       romsRoot: typeof s.romsRoot === 'string' && s.romsRoot.startsWith('/') ? s.romsRoot : DEFAULT_NOVA_SETTINGS.storage.romsRoot,

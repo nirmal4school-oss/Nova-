@@ -23,9 +23,13 @@ on:
         description: "Install NOVA_APT_PACKAGES inside qemu-aarch64-static chroot"
         type: boolean
         default: false
+      publish_release:
+        description: "Publish draft GitHub Release with build artifacts (opt-in only)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -99,8 +103,11 @@ jobs:
           fi
           sudo -E bash boot/build/build-nova-image.sh --build ${EXTRA_FLAGS}
 
-      - name: Verify generated SHA-256 checksums
-        run: (cd build-dist && sha256sum -c NOVA-R36Ultra.img.sha256)
+      - name: Run structural image & SHA-256 integrity checks
+        run: |
+          sfdisk -l build-dist/NOVA-R36Ultra.img
+          (cd build-dist && sha256sum -c NOVA-R36Ultra.img.sha256)
+          ls -lh build-dist/NOVA-R36Ultra.img build-dist/NOVA-R36Ultra.img.xz
 
       - name: Upload build artifacts (UNVERIFIED ON PHYSICAL HARDWARE)
         uses: actions/upload-artifact@v4
@@ -111,4 +118,18 @@ jobs:
             build-dist/NOVA-R36Ultra.img.sha256
             build-dist/build-manifest.json
             build-dist/build-*.log
-          retention-days: 7
+          retention-days: 14
+
+      - name: Publish opt-in draft GitHub Release (only when publish_release=true)
+        if: inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.2.0-alpha-${GITHUB_RUN_NUMBER}"
+          gh release create "${TAG}" \
+            --draft --prerelease \
+            --title "NOVA OS ${TAG} (R36 Ultra — Pending Physical Validation)" \
+            --notes "Automated x86_64 CI build. Flash ONLY onto a separate 32 GB test microSD card." \
+            build-dist/NOVA-R36Ultra.img.xz \
+            build-dist/NOVA-R36Ultra.img.sha256 \
+            build-dist/build-manifest.json

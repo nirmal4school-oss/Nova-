@@ -3,10 +3,12 @@ import {
   Gamepad2,
   Music,
   Monitor,
+  Settings,
   Sparkles,
   Wifi,
   WifiOff,
   SlidersHorizontal,
+  Disc3,
 } from 'lucide-react';
 import {
   extractTitleAndRegion,
@@ -22,6 +24,12 @@ import {
   type NovaEnvironment,
 } from '../../core/navigation/navigationController';
 import {
+  DEFAULT_THEME_ID,
+  isValidThemeId,
+  resolveEffectiveTheme,
+  type NovaThemeId,
+} from '../../core/theme/themeEngine';
+import {
   SAMPLE_ARCADE_GAMES,
   SAMPLE_MUSIC_TRACKS,
   type NovaSampleGame,
@@ -30,21 +38,58 @@ import { NovaArcadeView } from './nova/NovaArcadeView';
 import { NovaGameDetailView } from './nova/NovaGameDetailView';
 import { NovaMusicView } from './nova/NovaMusicView';
 import { NovaDesktopView } from './nova/NovaDesktopView';
+import { NovaSettingsView } from './nova/NovaSettingsView';
 import { NovaOnboardingView } from './nova/NovaOnboardingView';
 import { NovaQuickMenu } from './nova/NovaQuickMenu';
 
 type SimulatorTab = NovaEnvironment | 'onboarding';
 
-const ENV_CYCLE: NovaEnvironment[] = ['arcade', 'music', 'desktop'];
+const ENV_CYCLE: NovaEnvironment[] = ['arcade', 'music', 'desktop', 'settings'];
+const THEME_STORAGE_KEY = 'nova_os_theme_prefs_v1';
+
+function loadSavedThemePrefs(): {
+  themeId: NovaThemeId;
+  reducedMotion: boolean;
+  autoPerformanceFallback: boolean;
+} {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (!raw) {
+      return { themeId: DEFAULT_THEME_ID, reducedMotion: false, autoPerformanceFallback: true };
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      themeId: isValidThemeId(parsed.themeId) ? parsed.themeId : DEFAULT_THEME_ID,
+      reducedMotion: Boolean(parsed.reducedMotion),
+      autoPerformanceFallback:
+        typeof parsed.autoPerformanceFallback === 'boolean'
+          ? parsed.autoPerformanceFallback
+          : true,
+    };
+  } catch {
+    return { themeId: DEFAULT_THEME_ID, reducedMotion: false, autoPerformanceFallback: true };
+  }
+}
 
 export function NovaSimulatorSection() {
   const [navState, setNavState] = useState(() => createInitialNavigationState('arcade'));
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  // Persistent multi-theme state (shared with core/theme/themeEngine.ts)
+  const [savedThemePrefs] = useState(() => loadSavedThemePrefs());
+  const [appliedThemeId, setAppliedThemeId] = useState<NovaThemeId>(savedThemePrefs.themeId);
+  const [previewThemeId, setPreviewThemeId] = useState<NovaThemeId>(savedThemePrefs.themeId);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(savedThemePrefs.reducedMotion);
+  const [autoPerformanceFallback, setAutoPerformanceFallback] = useState<boolean>(
+    savedThemePrefs.autoPerformanceFallback
+  );
+  const [simulateLowFps, setSimulateLowFps] = useState<boolean>(false);
+
   const [games, setGames] = useState<NovaSampleGame[]>(SAMPLE_ARCADE_GAMES);
   const [isEmptyDemoMode, setIsEmptyDemoMode] = useState(false);
   const [systemFilter, setSystemFilter] = useState<string>('all');
   const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [collectionFilter, setCollectionFilter] = useState<'all' | 'recent' | 'handheld-rpg'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'alphabetical' | 'most-played'>('recent');
   const [arcadeQuery, setArcadeQuery] = useState('');
   const [selectedGameId, setSelectedGameId] = useState<string>(SAMPLE_ARCADE_GAMES[0].id);
@@ -57,12 +102,45 @@ export function NovaSimulatorSection() {
     createOnboardingState({ ledHardwareVerified: ledPolicy.joystickLedProfilesEnabled })
   );
 
-  // Explicitly simulated host preview controls (never represented as real hardware telemetry)
+  // Explicitly simulated host preview controls
   const [wifiEnabled, setWifiEnabled] = useState(true);
   const [volumePercent, setVolumePercent] = useState(80);
   const [brightnessPercent, setBrightnessPercent] = useState(85);
 
   const activeTab: SimulatorTab = showOnboarding ? 'onboarding' : navState.activeEnv;
+
+  // Persist theme changes to localStorage automatically
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        THEME_STORAGE_KEY,
+        JSON.stringify({
+          themeId: appliedThemeId,
+          reducedMotion,
+          autoPerformanceFallback,
+        })
+      );
+    } catch {
+      // Ignore restricted storage contexts
+    }
+  }, [appliedThemeId, reducedMotion, autoPerformanceFallback]);
+
+  // Live theme resolution (uses preview theme while inside Settings > Themes, else appliedThemeId)
+  const displayThemeId: NovaThemeId =
+    activeTab === 'settings' ? previewThemeId : appliedThemeId;
+
+  const effectiveTheme = useMemo(
+    () =>
+      resolveEffectiveTheme(displayThemeId, {
+        reducedMotion,
+        autoPerformanceFallback,
+        measuredFps: simulateLowFps ? 28 : 60,
+        isSoftwareRenderer: false,
+      }),
+    [displayThemeId, reducedMotion, autoPerformanceFallback, simulateLowFps]
+  );
+
+  const tokens = effectiveTheme.theme.tokens;
 
   const activeGamesPool = isEmptyDemoMode ? [] : games;
   const visibleGames = useMemo(() => {
@@ -71,9 +149,12 @@ export function NovaSimulatorSection() {
       favouritesOnly,
       query: arcadeQuery,
       sortBy,
-    });
-    return filtered as NovaSampleGame[];
-  }, [activeGamesPool, systemFilter, favouritesOnly, arcadeQuery, sortBy]);
+    }) as NovaSampleGame[];
+    if (collectionFilter === 'handheld-rpg') {
+      return filtered.filter((g) => /rpg|tactics|adventure/i.test(g.meta.genre));
+    }
+    return filtered;
+  }, [activeGamesPool, systemFilter, favouritesOnly, arcadeQuery, sortBy, collectionFilter]);
 
   const selectedGame =
     visibleGames.find((g) => g.id === selectedGameId) ?? visibleGames[0] ?? null;
@@ -89,15 +170,35 @@ export function NovaSimulatorSection() {
       )
     : null;
 
-  const switchEnvironment = useCallback((target: SimulatorTab) => {
-    if (target === 'onboarding') {
-      setShowOnboarding(true);
+  const switchEnvironment = useCallback(
+    (target: SimulatorTab) => {
+      if (target !== 'settings') {
+        // Revert uncommitted preview back to applied theme when leaving Settings
+        setPreviewThemeId(appliedThemeId);
+      }
+      if (target === 'onboarding') {
+        setShowOnboarding(true);
+        setDetailGameId(null);
+        return;
+      }
+      setShowOnboarding(false);
       setDetailGameId(null);
-      return;
-    }
-    setShowOnboarding(false);
-    setDetailGameId(null);
-    setNavState((prev) => reduceNavigation(prev, { type: 'SWITCH_ENV', target }));
+      setNavState((prev) => reduceNavigation(prev, { type: 'SWITCH_ENV', target }));
+    },
+    [appliedThemeId]
+  );
+
+  const handleApplyTheme = useCallback((id: NovaThemeId) => {
+    setAppliedThemeId(id);
+    setPreviewThemeId(id);
+  }, []);
+
+  const handleResetTheme = useCallback(() => {
+    setAppliedThemeId(DEFAULT_THEME_ID);
+    setPreviewThemeId(DEFAULT_THEME_ID);
+    setReducedMotion(false);
+    setAutoPerformanceFallback(true);
+    setSimulateLowFps(false);
   }, []);
 
   const handleSelectGame = useCallback((id: string) => {
@@ -109,7 +210,7 @@ export function NovaSimulatorSection() {
   const handleLaunchGame = useCallback((game: NovaSampleGame) => {
     const plan = buildEmulatorLaunchPlan(game.systemId, game.romPath);
     if (!plan) {
-      setLaunchNotice(`No launcher mapped for system "${game.systemId}".`);
+      setLaunchNotice(`BLOCKED: No emulator core mapped for system "${game.systemId}".`);
       return;
     }
     setNavState((prev) =>
@@ -164,7 +265,7 @@ export function NovaSimulatorSection() {
         players: '1 Player',
         fileSizeLabel: 'Simulated Entry',
         description:
-          'Added via live romScanner.extractTitleAndRegion() to verify clean title normalization and cover fallback rendering without network scraping.',
+          'Added via live romScanner.extractTitleAndRegion() to verify clean title normalization and emulator launch validation.',
         coverUrl: null,
         galleryNote: 'Demonstrates automatic NOVA sleeve fallback for unscraped local ROMs.',
       },
@@ -173,6 +274,7 @@ export function NovaSimulatorSection() {
     setGames((prev) => [newGame, ...prev]);
     setSystemFilter('all');
     setFavouritesOnly(false);
+    setCollectionFilter('all');
     setSelectedGameId(id);
   }, []);
 
@@ -192,6 +294,7 @@ export function NovaSimulatorSection() {
         e.preventDefault();
         setShowOnboarding(false);
         setDetailGameId(null);
+        setPreviewThemeId(appliedThemeId);
         setNavState((prev) => reduceNavigation(prev, { type: 'HOME' }));
         return;
       }
@@ -216,7 +319,7 @@ export function NovaSimulatorSection() {
 
       if (navState.quickMenuOpen || navState.gameplayInputLocked) return;
 
-      // L1 / R1 shoulder environment switching ([ / ])
+      // L1 / R1 shoulder environment switching ([ / ]) across Arcade, Music, Desktop, Settings
       if (e.key === '[' || e.key === ']') {
         e.preventDefault();
         const curIdx = ENV_CYCLE.indexOf(navState.activeEnv);
@@ -252,6 +355,7 @@ export function NovaSimulatorSection() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeTab,
+    appliedThemeId,
     detailGameId,
     handleExitGameplay,
     handleSelectGame,
@@ -274,30 +378,30 @@ export function NovaSimulatorSection() {
       <div className="border-b border-white/[0.08] pb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-wider text-sky-400">
-            R36 Ultra 1:1 Viewport · Interactive Host Preview
+            R36 Ultra 1:1 Viewport · Pocket PC &amp; Multi-Theme Engine
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">
             NOVA OS 720×720 Interface
           </h1>
           <p className="mt-1.5 text-sm text-slate-400 max-w-2xl">
-            Live controller-first interface powered by NOVA&apos;s tested TypeScript engines (
-            <span className="font-mono text-slate-300">navigationController</span>,{' '}
-            <span className="font-mono text-slate-300">romScanner</span>,{' '}
-            <span className="font-mono text-slate-300">launchGame</span>,{' '}
-            <span className="font-mono text-slate-300">musicEngine</span>). Hardware sensors are explicitly labeled{' '}
-            <span className="font-mono text-amber-300">SIMULATED</span>.
+            Unified controller-first Pocket PC running{' '}
+            <span className="font-mono text-slate-300">Arcade</span>,{' '}
+            <span className="font-mono text-slate-300">Music</span>,{' '}
+            <span className="font-mono text-slate-300">Desktop</span>, and{' '}
+            <span className="font-mono text-slate-300">Settings / 5-Theme Engine</span> without rebooting.
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Switch NOVA OS environment without rebooting"
-          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#11151C] p-1 self-start"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#11151C] p-1 self-start"
         >
           {[
             { id: 'arcade' as const, label: 'Arcade', icon: Gamepad2 },
             { id: 'music' as const, label: 'Music', icon: Music },
             { id: 'desktop' as const, label: 'Desktop', icon: Monitor },
+            { id: 'settings' as const, label: 'Settings', icon: Settings },
             { id: 'onboarding' as const, label: 'First Boot', icon: Sparkles },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -325,39 +429,86 @@ export function NovaSimulatorSection() {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
         {/* Square 720x720 Handheld Viewport */}
         <div className="xl:col-span-7 flex justify-center">
-          <div className="relative w-full max-w-[560px] aspect-square rounded-xl border border-white/[0.14] bg-[#07090D] flex flex-col overflow-hidden shadow-2xl">
+          <div
+            data-testid="nova-handheld-viewport"
+            data-nova-theme={effectiveTheme.theme.id}
+            className="relative w-full max-w-[560px] aspect-square rounded-xl flex flex-col overflow-hidden shadow-2xl"
+            style={{
+              backgroundColor: tokens.viewportBg,
+              color: tokens.textPrimary,
+              border: `${Math.max(1, tokens.borderWidthPx)}px solid ${tokens.borderStrongColor}`,
+            }}
+          >
             {/* Handheld Top System Bar */}
-            <header className="h-9 px-3.5 border-b border-white/[0.08] bg-[#0B0E14] flex items-center justify-between gap-2 shrink-0">
+            <header
+              className="h-9 px-3.5 flex items-center justify-between gap-2 shrink-0"
+              style={{
+                backgroundColor: tokens.barBg,
+                borderBottom: `${tokens.borderWidthPx}px solid ${tokens.borderColor}`,
+              }}
+            >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-mono text-[11px] font-bold tracking-[0.14em] text-white">
+                <span className="font-mono text-[11px] font-bold tracking-[0.14em]">
                   NOVA
                 </span>
-                <span className="text-slate-700">/</span>
-                <span className="font-mono text-[10px] tracking-widest uppercase text-sky-400">
+                <span style={{ color: tokens.textMuted }}>/</span>
+                <span
+                  className="font-mono text-[10px] tracking-widest uppercase font-semibold truncate"
+                  style={{ color: tokens.accentHex }}
+                >
                   {detailGame ? 'ARCADE · DETAIL' : activeTab.toUpperCase()}
                 </span>
+                {/* Background Music Mini-Player Indicator */}
+                {musicState.isPlaying && currentTrack && activeTab !== 'music' && (
+                  <button
+                    type="button"
+                    onClick={() => switchEnvironment('music')}
+                    className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 font-mono text-[9px] truncate max-w-[110px]"
+                    style={{
+                      backgroundColor: tokens.accentSoftBg,
+                      color: tokens.accentHex,
+                      borderRadius: `${tokens.buttonRadiusPx}px`,
+                    }}
+                    title={`Background playback: ${currentTrack.title}`}
+                  >
+                    <Disc3 className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{currentTrack.title}</span>
+                  </button>
+                )}
               </div>
 
-              <div className="flex items-center gap-2.5 font-mono text-[10px] text-slate-400 tabular-nums">
-                <span className="text-amber-300/90" title="Host browser preview — not real R36 Ultra sensor telemetry">
+              <div
+                className="flex items-center gap-2 font-mono text-[10px] tabular-nums shrink-0"
+                style={{ color: tokens.textSecondary }}
+              >
+                <span
+                  style={{ color: tokens.isLight ? '#B45309' : '#FBBF24' }}
+                  className="font-semibold"
+                  title="Host browser preview — not physical R36 Ultra telemetry"
+                >
                   SIM
                 </span>
                 {wifiEnabled ? (
-                  <Wifi className="h-3 w-3 text-slate-300" aria-label="Simulated Wi-Fi on" />
+                  <Wifi className="h-3 w-3" aria-label="Simulated Wi-Fi on" />
                 ) : (
-                  <WifiOff className="h-3 w-3 text-slate-600" aria-label="Simulated Wi-Fi off" />
+                  <WifiOff className="h-3 w-3 opacity-45" aria-label="Simulated Wi-Fi off" />
                 )}
                 <span>VOL {volumePercent}%</span>
-                <span>720²</span>
                 <button
                   type="button"
                   aria-label="Open NOVA Quick Menu"
                   onClick={() =>
                     setNavState((prev) => reduceNavigation(prev, { type: 'TOGGLE_QUICK_MENU' }))
                   }
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-sky-400/60 inline-flex items-center gap-1"
+                  className="px-1.5 py-0.5 text-[10px] inline-flex items-center gap-1"
+                  style={{
+                    backgroundColor: tokens.surfaceBg,
+                    color: tokens.textPrimary,
+                    border: `1px solid ${tokens.borderColor}`,
+                    borderRadius: `${tokens.buttonRadiusPx}px`,
+                  }}
                 >
-                  <SlidersHorizontal className="h-2.5 w-2.5 text-sky-400" aria-hidden="true" />
+                  <SlidersHorizontal className="h-2.5 w-2.5" style={{ color: tokens.accentHex }} aria-hidden="true" />
                   Menu
                 </button>
               </div>
@@ -382,11 +533,14 @@ export function NovaSimulatorSection() {
             {/* Primary 720x720 Active Environment Stage */}
             {activeTab === 'arcade' && !detailGame && (
               <NovaArcadeView
+                theme={effectiveTheme.theme}
+                animationsDisabled={effectiveTheme.animationsDisabled}
                 games={games}
                 visibleGames={visibleGames}
                 selectedGame={selectedGame}
                 systemFilter={systemFilter}
                 favouritesOnly={favouritesOnly}
+                collectionFilter={collectionFilter}
                 sortBy={sortBy}
                 query={arcadeQuery}
                 isEmptyDemoMode={isEmptyDemoMode}
@@ -400,6 +554,7 @@ export function NovaSimulatorSection() {
                 onToggleFavourite={handleToggleFavourite}
                 onSystemFilterChange={setSystemFilter}
                 onToggleFavouritesOnly={() => setFavouritesOnly((v) => !v)}
+                onCollectionFilterChange={setCollectionFilter}
                 onCycleSort={() =>
                   setSortBy((s) =>
                     s === 'recent' ? 'alphabetical' : s === 'alphabetical' ? 'most-played' : 'recent'
@@ -413,6 +568,7 @@ export function NovaSimulatorSection() {
 
             {activeTab === 'arcade' && detailGame && (
               <NovaGameDetailView
+                theme={effectiveTheme.theme}
                 game={detailGame}
                 launchPlan={activeLaunchPlan}
                 gameplayLocked={navState.gameplayInputLocked}
@@ -425,6 +581,7 @@ export function NovaSimulatorSection() {
 
             {activeTab === 'music' && (
               <NovaMusicView
+                theme={effectiveTheme.theme}
                 musicState={musicState}
                 volumePercent={volumePercent}
                 onChangeMusicState={setMusicState}
@@ -434,14 +591,39 @@ export function NovaSimulatorSection() {
 
             {activeTab === 'desktop' && (
               <NovaDesktopView
+                theme={effectiveTheme.theme}
                 wifiEnabled={wifiEnabled}
                 volumePercent={volumePercent}
                 brightnessPercent={brightnessPercent}
                 ledHardwareVerified={ledPolicy.joystickLedProfilesEnabled}
                 onReturnToArcade={() => switchEnvironment('arcade')}
+                onOpenSettings={() => switchEnvironment('settings')}
                 onToggleWifi={() => setWifiEnabled((v) => !v)}
                 onChangeVolume={setVolumePercent}
                 onChangeBrightness={setBrightnessPercent}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <NovaSettingsView
+                appliedThemeId={appliedThemeId}
+                previewThemeId={previewThemeId}
+                effectiveTheme={effectiveTheme}
+                reducedMotion={reducedMotion}
+                autoPerformanceFallback={autoPerformanceFallback}
+                simulateLowFps={simulateLowFps}
+                wifiEnabled={wifiEnabled}
+                volumePercent={volumePercent}
+                brightnessPercent={brightnessPercent}
+                ledHardwareVerified={ledPolicy.joystickLedProfilesEnabled}
+                activeSessionLabel={activeTab}
+                onPreviewTheme={setPreviewThemeId}
+                onApplyTheme={handleApplyTheme}
+                onResetTheme={handleResetTheme}
+                onToggleReducedMotion={() => setReducedMotion((v) => !v)}
+                onToggleAutoFallback={() => setAutoPerformanceFallback((v) => !v)}
+                onToggleSimulateLowFps={() => setSimulateLowFps((v) => !v)}
+                onOpenOnboarding={() => switchEnvironment('onboarding')}
               />
             )}
 
@@ -454,24 +636,31 @@ export function NovaSimulatorSection() {
             )}
 
             {/* Persistent Hardware Controller Legend Footer */}
-            <footer className="h-8 px-3.5 border-t border-white/[0.08] bg-[#0B0E14] flex items-center justify-between gap-2 font-mono text-[9px] text-slate-500 shrink-0">
+            <footer
+              className="h-8 px-3.5 flex items-center justify-between gap-2 font-mono text-[9px] shrink-0"
+              style={{
+                backgroundColor: tokens.barBg,
+                borderTop: `${tokens.borderWidthPx}px solid ${tokens.borderColor}`,
+                color: tokens.textMuted,
+              }}
+            >
               <div className="flex items-center gap-2.5 truncate">
                 <span>
-                  <strong className="text-slate-300">↑↓←→</strong> Move
+                  <strong style={{ color: tokens.textPrimary }}>↑↓←→</strong> Move
                 </span>
                 <span>
-                  <strong className="text-slate-300">Enter (A)</strong> Details
+                  <strong style={{ color: tokens.textPrimary }}>Enter (A)</strong> Confirm
                 </span>
                 <span>
-                  <strong className="text-slate-300">Esc (B)</strong> Back
+                  <strong style={{ color: tokens.textPrimary }}>Esc (B)</strong> Back
                 </span>
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
                 <span>
-                  <strong className="text-slate-300">[ / ]</strong> L1/R1
+                  <strong style={{ color: tokens.textPrimary }}>[ / ]</strong> L1/R1
                 </span>
                 <span>
-                  <strong className="text-slate-300">M</strong> Menu
+                  <strong style={{ color: tokens.textPrimary }}>M</strong> Menu
                 </span>
               </div>
             </footer>
@@ -479,6 +668,7 @@ export function NovaSimulatorSection() {
             {/* Controller Quick Menu Overlay */}
             {navState.quickMenuOpen && (
               <NovaQuickMenu
+                theme={effectiveTheme.theme}
                 activeEnv={activeTab}
                 wifiEnabled={wifiEnabled}
                 volumePercent={volumePercent}
@@ -494,14 +684,17 @@ export function NovaSimulatorSection() {
           </div>
         </div>
 
-        {/* Right Column: Live Engine Contract & Audited dArkOS Integration Telemetry */}
+        {/* Right Column: Live Engine Contract & Audited Hardware Profile */}
         <aside className="xl:col-span-5 space-y-4">
           <div className="rounded-lg border border-white/[0.08] bg-[#11151C] p-5 space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-white">Live Runtime Engine State</h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                Directly reflects NOVA OS&apos;s tested pure TypeScript modules and audited{' '}
-                <span className="font-mono text-slate-300">dArkOSRE-R36</span> device profile.
+                Directly powered by NOVA OS&apos;s shared TypeScript engines (
+                <span className="font-mono text-slate-300">themeEngine</span>,{' '}
+                <span className="font-mono text-slate-300">navigationController</span>,{' '}
+                <span className="font-mono text-slate-300">romScanner</span>,{' '}
+                <span className="font-mono text-slate-300">musicEngine</span>).
               </p>
             </div>
 
@@ -509,6 +702,12 @@ export function NovaSimulatorSection() {
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-400">Session Environment</dt>
                 <dd className="font-mono text-sky-300">{activeTab}</dd>
+              </div>
+              <div className="py-2 flex justify-between gap-3">
+                <dt className="text-slate-400">Persisted Theme</dt>
+                <dd className="font-mono text-slate-200">
+                  {effectiveTheme.theme.name} ({effectiveTheme.effectiveAnimationProfile})
+                </dd>
               </div>
               <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-400">Saved Arcade Focus ID</dt>
@@ -539,12 +738,6 @@ export function NovaSimulatorSection() {
                 </dd>
               </div>
               <div className="py-2 flex justify-between gap-3">
-                <dt className="text-slate-400">Current Track</dt>
-                <dd className="font-mono text-slate-300 truncate max-w-[180px]">
-                  {currentTrack ? currentTrack.title : 'None'}
-                </dd>
-              </div>
-              <div className="py-2 flex justify-between gap-3">
                 <dt className="text-slate-400">Joystick LED Policy</dt>
                 <dd className="font-mono text-rose-400">
                   {ledPolicy.joystickLedProfilesEnabled ? 'Enabled' : 'Disabled (Safe-Off)'}
@@ -555,22 +748,17 @@ export function NovaSimulatorSection() {
 
           <div className="rounded-lg border border-white/[0.08] bg-[#11151C] p-5 space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Audited dArkOSRE-R36 Integration
+              Pocket PC &amp; R36 Ultra Hardware Integration
             </h3>
             <ul className="space-y-2 text-xs text-slate-400 leading-relaxed">
               <li>
-                <span className="font-mono text-slate-200">r36-ultra-profile.json</span>: Maps audited{' '}
-                <span className="font-mono text-slate-300">GO-Super Gamepad</span> (16 buttons, 4 axes) &amp; ALSA{' '}
-                <span className="font-mono text-slate-300">SPK_HP</span> default while keeping raw GPIO LEDs disabled.
+                <span className="font-mono text-slate-200">core/theme/themeEngine.ts</span>: 5 selectable themes (NOVA Classic, Retro Neon, Cartoon, Pastel, Minimal) with persisted selection &amp; RK3326 auto-downgrade guardrails.
               </li>
               <li>
-                <span className="font-mono text-slate-200">systemProfiles.ts</span>: Preserves{' '}
-                <span className="font-mono text-slate-300">/roms/&lt;system&gt;</span> folder compatibility and{' '}
-                <span className="font-mono text-slate-300">perfmax / perfnorm</span> launch hooks from{' '}
-                <span className="font-mono text-slate-300">es_systems.cfg</span>.
+                <span className="font-mono text-slate-200">core/services/nova-pkg.sh &amp; nova-sysctl.sh</span>: Real Debian ARM64 APT bridge with confirmation guards + real GPU hardware/software diagnostics.
               </li>
               <li>
-                <span className="font-mono text-amber-300">Honesty Boundary</span>: Browser preview validates UI &amp; pure TypeScript state; physical Mali-G31 rendering, ALSA jack switch, and DTB rotation still require real R36 Ultra hardware.
+                <span className="font-mono text-amber-300">Honesty Boundary</span>: Browser preview validates UI, themes, and TypeScript engines; physical Mali-G31 Panfrost/libmali rendering, rk915 Wi-Fi, and DTB boot still require real R36 Ultra hardware.
               </li>
             </ul>
           </div>

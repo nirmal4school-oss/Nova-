@@ -25,6 +25,12 @@ import {
 } from '../navigation/navigationController.ts';
 import { evaluateLedCapabilities, type LedCapabilityReport } from '../led/ledPolicy.ts';
 import {
+  DEFAULT_THEME_ID,
+  getThemeById,
+  resolveEffectiveTheme,
+  type NovaThemeId,
+} from '../theme/themeEngine.ts';
+import {
   advanceOnboarding,
   createOnboardingState,
   skipWifiAndAdvance,
@@ -169,7 +175,7 @@ export class NovaRuntime {
   }
 
   private async syncSessionManager(
-    command: 'arcade' | 'music' | 'desktop' | 'gameplay-enter' | 'gameplay-exit' | 'recover' | 'shutdown',
+    command: 'arcade' | 'music' | 'desktop' | 'settings' | 'gameplay-enter' | 'gameplay-exit' | 'recover' | 'shutdown',
     actionLabel: string
   ): Promise<boolean> {
     const fromEnv = this.nav.activeEnv;
@@ -269,6 +275,46 @@ export class NovaRuntime {
     });
     this.settingsSource = 'primary';
     return this.settings;
+  }
+
+  async setTheme(
+    themeId: NovaThemeId,
+    options: { reducedMotion?: boolean; autoPerformanceFallback?: boolean } = {}
+  ): Promise<NovaSettings> {
+    const resolved = getThemeById(themeId);
+    const modeMap: Record<NovaThemeId, NovaSettings['theme']['mode']> = {
+      'nova-classic': 'dark-minimal',
+      'retro-neon': 'retro-neon',
+      cartoon: 'cartoon',
+      pastel: 'pastel',
+      minimal: 'minimal',
+    };
+    return this.updateSettings({
+      theme: {
+        ...this.settings.theme,
+        themeId: resolved.id,
+        mode: modeMap[resolved.id],
+        reducedMotion: options.reducedMotion ?? this.settings.theme.reducedMotion,
+        autoPerformanceFallback:
+          options.autoPerformanceFallback ?? this.settings.theme.autoPerformanceFallback,
+      },
+    });
+  }
+
+  async resetThemeToDefault(): Promise<NovaSettings> {
+    return this.setTheme(DEFAULT_THEME_ID, {
+      reducedMotion: false,
+      autoPerformanceFallback: true,
+    });
+  }
+
+  getActiveThemeResolution(measuredFps?: number | null, isSoftwareRenderer?: boolean) {
+    return resolveEffectiveTheme(this.settings.theme.themeId, {
+      reducedMotion: this.settings.theme.reducedMotion,
+      autoPerformanceFallback: this.settings.theme.autoPerformanceFallback,
+      measuredFps,
+      isSoftwareRenderer,
+    });
   }
 
   async completeOnboardingOffline(): Promise<OnboardingState> {

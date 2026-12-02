@@ -26,9 +26,11 @@
     "hapticsEnabled": false
   },
   "theme": {
+    "themeId": "nova-classic",
     "mode": "dark-minimal",
     "accent": "ice-blue",
-    "reducedMotion": false
+    "reducedMotion": false,
+    "autoPerformanceFallback": true
   },
   "storage": {
     "romsRoot": "/roms",

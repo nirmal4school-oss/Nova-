@@ -19,6 +19,8 @@ SHELL_SCRIPTS=(
   "hardware/probes/nova-r36ultra-probe.sh"
   "boot/build/build-nova-image.sh"
   "core/navigation/nova-session-manager.sh"
+  "core/services/nova-sysctl.sh"
+  "core/services/nova-pkg.sh"
   "core/services/nova-audio-init.sh"
   "core/services/nova-power-monitor.sh"
   "core/services/nova-boot-splash.sh"
@@ -45,12 +47,14 @@ NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-se
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh music >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "music" ]]
+NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh settings >/dev/null
+[[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "settings" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh gameplay-enter >/dev/null
 [[ -f "${TMP_TEST_DIR}/run/pause_scraper" && -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh recover >/dev/null
 [[ ! -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
-echo "OK: nova-session-manager.sh transitions, gameplay lock, and crash recovery verified."
+echo "OK: nova-session-manager.sh transitions (arcade/music/settings), gameplay lock, and crash recovery verified."
 
 mkdir -p "${TMP_TEST_DIR}/sysfs/battery"
 echo "Battery" > "${TMP_TEST_DIR}/sysfs/battery/type"
@@ -81,7 +85,10 @@ console.log('OK: JSON and Openbox XML structure validated.');
 "
 NOVA_SETTINGS_PATH="${TMP_TEST_DIR}/settings.json" NOVA_STATE_DIR="${TMP_TEST_DIR}/ctl-run" NOVA_DRY_RUN=1 \
   npx --yes tsx core/runtime/nova-ctl.ts status >/dev/null
-echo "OK: nova-ctl.ts status CLI executed cleanly."
+NOVA_SETTINGS_PATH="${TMP_TEST_DIR}/settings.json" NOVA_STATE_DIR="${TMP_TEST_DIR}/ctl-run" NOVA_DRY_RUN=1 \
+  npx --yes tsx core/runtime/nova-ctl.ts theme cartoon >/dev/null
+grep -q '"themeId": "cartoon"' "${TMP_TEST_DIR}/settings.json"
+echo "OK: nova-ctl.ts status & persistent theme CLI executed cleanly."
 
 echo ""
 echo "[5/7] Executing all TypeScript unit & integration test suites..."
@@ -89,6 +96,7 @@ npx --yes tsx --test \
   src/utils/evidenceParser.test.ts \
   src/utils/fdtParser.test.ts \
   boot/build/buildPipeline.test.ts \
+  core/theme/themeEngine.test.ts \
   core/settings/settingsStore.test.ts \
   core/navigation/navigationController.test.ts \
   core/runtime/novaRuntime.integration.test.ts \

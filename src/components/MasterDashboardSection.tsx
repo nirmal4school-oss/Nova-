@@ -78,8 +78,8 @@ export function MasterDashboardSection({
             <p className="mt-2.5 text-sm leading-relaxed text-slate-400">
               Hardware-independent runtime integration, unprivileged rootfs staging (
               <span className="font-mono text-slate-200">--validate-stage</span>),{' '}
-              <span className="font-mono text-slate-200">x86_64</span> CI workflow, dArkOSRE-R36 source audit,
-              and retro-futuristic 720×720 interface are implemented and tested (41/41 checks). Physical firmware
+              <span className="font-mono text-slate-200">x86_64</span> CI workflow, 5-theme engine,
+              Pocket PC Debian package/GPU bridges, and 720×720 interface are implemented and tested (46/46 checks). Physical firmware
               flashing remains strictly{' '}
               <span className="font-semibold text-rose-400">BLOCKED</span> until all 7 hardware gates are satisfied.
             </p>
@@ -175,7 +175,7 @@ export function MasterDashboardSection({
             </p>
           </div>
           <span className="font-mono text-xs text-slate-400 tabular-nums">
-            41/41 automated tests passing
+            46/46 automated tests passing
           </span>
         </div>
 

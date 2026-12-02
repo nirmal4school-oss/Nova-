@@ -96,6 +96,12 @@ switch_to() {
         return 1
       fi
       ;;
+    settings)
+      log "Switching environment -> SETTINGS (lightweight NOVA shell)"
+      rm -f "${GAMEPLAY_LOCK_FILE}"
+      stop_desktop_session
+      record_env "settings"
+      ;;
     gameplay-enter)
       log "Entering emulator gameplay — pausing background scrapers and locking UI input"
       touch "${GAMEPLAY_LOCK_FILE}"
@@ -128,7 +134,7 @@ switch_to() {
       fi
       ;;
     *)
-      echo "Usage: $0 {arcade|music|desktop|gameplay-enter|gameplay-exit|recover|shutdown|status}" >&2
+      echo "Usage: $0 {arcade|music|desktop|settings|gameplay-enter|gameplay-exit|recover|shutdown|status}" >&2
       exit 2
       ;;
   esac

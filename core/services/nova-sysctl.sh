@@ -132,6 +132,60 @@ case "$CMD" in
     df -h / /boot /roms 2>/dev/null || df -h /
     ;;
 
+  gpu)
+    echo "=== NOVA OS GPU & Graphics Diagnostics ==="
+    if ls /dev/dri/card* >/dev/null 2>&1; then
+      echo "drm_devices=$(ls /dev/dri/card* 2>/dev/null | tr '\n' ' ')"
+    else
+      echo "drm_devices=unavailable"
+    fi
+    if [[ -d /sys/class/drm ]]; then
+      for card in /sys/class/drm/card*/device/uevent; do
+        if [[ -r "$card" ]]; then
+          echo "drm_uevent=${card}:$(grep -E '^(DRIVER|OF_COMPATIBLE_0)=' "$card" | tr '\n' ' ')"
+        fi
+      done
+    fi
+    RENDERER="unavailable"
+    if command -v es2_info >/dev/null 2>&1; then
+      RENDERER="$(es2_info 2>/dev/null | awk -F': ' '/GL_RENDERER/ {print $2; exit}' || echo unavailable)"
+    elif command -v glxinfo >/dev/null 2>&1; then
+      RENDERER="$(glxinfo -B 2>/dev/null | awk -F': ' '/OpenGL renderer string/ {print $2; exit}' || echo unavailable)"
+    fi
+    echo "gl_renderer=${RENDERER}"
+    if echo "${RENDERER}" | grep -qiE 'mali|panfrost'; then
+      echo "acceleration_mode=hardware"
+    elif echo "${RENDERER}" | grep -qiE 'llvmpipe|softpipe|swrast|swiftshader'; then
+      echo "acceleration_mode=software-fallback"
+    else
+      echo "acceleration_mode=unverified"
+    fi
+    ;;
+
+  diagnostics)
+    echo "=== NOVA OS Real System Diagnostics ==="
+    echo "kernel=$(uname -sr)"
+    echo "arch=$(uname -m)"
+    if [[ -r /proc/device-tree/model ]]; then
+      echo "dt_model=$(tr '\0' ' ' < /proc/device-tree/model)"
+    else
+      echo "dt_model=unavailable"
+    fi
+    if [[ -r /proc/loadavg ]]; then
+      echo "cpu_load=$(awk '{print $1, $2, $3}' /proc/loadavg)"
+    fi
+    if [[ -r /proc/meminfo ]]; then
+      grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo || true
+    fi
+    THERM_FILE="$(find /sys/class/thermal -name temp 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$THERM_FILE" && -r "$THERM_FILE" ]]; then
+      echo "thermal_millic=$(cat "$THERM_FILE")"
+    else
+      echo "thermal_millic=unavailable"
+    fi
+    echo "active_session=$(cat "${NOVA_STATE_DIR:-/run/nova}/active_environment" 2>/dev/null || echo unknown)"
+    ;;
+
   sysinfo)
     echo "kernel=$(uname -sr)"
     echo "arch=$(uname -m)"
@@ -146,7 +200,7 @@ case "$CMD" in
     ;;
 
   *)
-    echo "Usage: nova-sysctl.sh [--dry-run] <volume|brightness|wifi|power|storage|sysinfo> [arg]" >&2
+    echo "Usage: nova-sysctl.sh [--dry-run] <volume|brightness|wifi|power|storage|gpu|diagnostics|sysinfo> [arg]" >&2
     exit 2
     ;;
 esac

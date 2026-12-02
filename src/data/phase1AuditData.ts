@@ -295,7 +295,7 @@ export const MASTER_PHASES: PhaseTrackerItem[] = [
     evidenceLevel: 'Integration Tested',
     hardwareVerified: false,
     buildVerified: true,
-    testSummary: '41/41 node:test assertions, validate-nova-repo.sh (7 stages), tsc --noEmit, & Playwright Chromium verified.',
+    testSummary: '46/46 node:test assertions, validate-nova-repo.sh (7 stages), tsc --noEmit, & Playwright Chromium verified.',
     testFiles: ['scripts/validation/validate-nova-repo.sh'],
     deliverables: [
       'scripts/validation/validate-nova-repo.sh',
