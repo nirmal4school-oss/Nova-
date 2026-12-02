@@ -465,23 +465,27 @@ mount "${PART_BOOT}" "${MNT_BOOT}"
 mount "${PART_ROOT}" "${MNT_ROOT}"
 
 echo "[4/8] Configuring & validating R36 Ultra boot files on BOOT partition..."
-# 1. Locate kernel Image (may reside on BOOT or inside ROOTFS/boot on unconfigured ArkOS4Clone releases)
-FOUND_IMAGE="$(find "${MNT_BOOT}" -maxdepth 3 -name "Image" -print -quit)"
-if [[ -z "${FOUND_IMAGE}" ]]; then
-  FOUND_IMAGE="$(find "${MNT_ROOT}/boot" -maxdepth 2 -name "Image*" -type f -print -quit 2>/dev/null || true)"
-  if [[ -n "${FOUND_IMAGE}" ]]; then
-    cp -v "${FOUND_IMAGE}" "${MNT_BOOT}/Image"
-    FOUND_IMAGE="${MNT_BOOT}/Image"
-  fi
+echo "Contents of consoles/r36ultra (if present):"
+find "${MNT_BOOT}/consoles/r36ultra" -ls 2>/dev/null || true
+
+# 1. Locate kernel Image (ArkOS4Clone 20261126 stores kernels in consoles/<model>/5.10/ or as Image*/zImage*)
+FOUND_IMAGE="$(find "${MNT_BOOT}/consoles/r36ultra" "${MNT_BOOT}" "${MNT_ROOT}/boot" "${MNT_ROOT}/usr/lib" \
+  -maxdepth 4 -type f \( -name "Image" -o -name "Image-*" -o -name "zImage*" -o -name "vmlinuz*" \) \
+  -print -quit 2>/dev/null || true)"
+
+if [[ -n "${FOUND_IMAGE}" ]] && [[ "${FOUND_IMAGE}" != "${MNT_BOOT}/Image" ]]; then
+  cp -v "${FOUND_IMAGE}" "${MNT_BOOT}/Image"
+  FOUND_IMAGE="${MNT_BOOT}/Image"
 fi
 if [[ -z "${FOUND_IMAGE}" ]]; then
-  echo "ERROR: Kernel Image not found on BOOT or ROOTFS/boot." >&2
+  echo "ERROR: Kernel Image not found anywhere on BOOT or ROOTFS. Listing ROOTFS/boot:" >&2
+  find "${MNT_ROOT}/boot" -ls 2>/dev/null || true
   exit 14
 fi
 echo "OK: Kernel Image ready at ${FOUND_IMAGE}"
 
 # 2. Verify uInitrd
-FOUND_UINITRD="$(find "${MNT_BOOT}" -maxdepth 3 -name "uInitrd" -print -quit)"
+FOUND_UINITRD="$(find "${MNT_BOOT}" -maxdepth 3 -name "uInitrd*" -type f -print -quit)"
 if [[ -z "${FOUND_UINITRD}" ]]; then
   echo "ERROR: Expected upstream boot file missing from BOOT partition: uInitrd" >&2
   exit 14
