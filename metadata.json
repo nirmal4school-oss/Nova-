@@ -1,0 +1,6 @@
+{
+  "name": "NOVA OS — R36 Ultra Phase 1 Audit",
+  "description": "Read-only upstream firmware audit, hardware compatibility report, and evidence intake workbench for NOVA OS targeting the R36 Ultra (GR36S-MB V1.4-2025-07-30).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

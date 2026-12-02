@@ -1,0 +1,16 @@
+[Unit]
+Description=NOVA OS Unified Session & Environment Coordinator
+After=local-fs.target r36-config.service network.target
+Wants=mpd.service
+Conflicts=emulationstation.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/nova/bin/nova-session-manager.sh arcade
+ExecStop=/opt/nova/bin/nova-session-manager.sh gameplay-enter
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

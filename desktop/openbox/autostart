@@ -1,0 +1,11 @@
+#!/bin/sh
+# NOVA OS Openbox Autostart (Phase 6)
+# Deliberately minimal for 1 GB RAM: does NOT auto-launch web browser or heavy compositor.
+
+# Keep screen awake during active desktop sessions
+xset s off -dpms 2>/dev/null || true
+
+# Start lightweight panel only if installed
+if command -v tint2 >/dev/null 2>&1; then
+  tint2 &
+fi
