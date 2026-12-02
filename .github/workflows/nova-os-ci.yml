@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
-    inputs: (part1_url, part2_url, part3_url):
+    inputs:
     part1_url:
     description: 'ArkOS4Clone .7z.001 URL'
     required: false
@@ -23,11 +23,11 @@ on:
         description: "Run privileged x86_64 image assembly (requires pinned base URL + SHA-256; NEVER flashes hardware)"
         type: boolean
         default: false
-      upstream_base_url:
+        upstream_base_url:
         description: "Pinned HTTPS URL of verified dArkOSRE-R36 base image (.img or .img.xz)"
         type: string
         default: ""
-      upstream_base_sha256:
+        upstream_base_sha256:
         description: "Verified 64-hex SHA-256 checksum of upstream base image"
         type: string
         default: ""
