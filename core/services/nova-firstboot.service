@@ -7,7 +7,7 @@ ConditionPathExists=!/var/lib/nova/firstboot.done
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'mkdir -p /var/lib/nova /etc/nova /roms/music && test -f /etc/nova/settings.json || cp /opt/nova/config/default-settings.json /etc/nova/settings.json'
+ExecStart=/bin/sh -c 'mkdir -p /var/lib/nova /etc/nova /roms/music && (test -f /var/lib/nova/settings.json || cp /opt/nova/config/default-settings.json /var/lib/nova/settings.json) && (test -f /etc/nova/settings.json || ln -sf /var/lib/nova/settings.json /etc/nova/settings.json) && (test -d /roms2/music && test ! -e /roms/music/sd2 && ln -sfn /roms2/music /roms/music/sd2 || true) && touch /var/lib/nova/firstboot.done'
 StandardOutput=journal
 StandardError=journal
 

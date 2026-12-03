@@ -13,6 +13,18 @@ log() {
   printf '[%s] %s\n' "${LOG_TAG}" "$*"
 }
 
+# Dual-SD music library support (/roms/music primary + /roms2/music secondary slot)
+if [[ -d /roms/music ]]; then
+  if [[ -d /roms2/music && ! -e /roms/music/sd2 ]]; then
+    ln -sfn /roms2/music /roms/music/sd2 2>/dev/null || true
+    log "Linked secondary SD music library /roms2/music -> /roms/music/sd2."
+  fi
+elif [[ -d /roms2/music && ! -e /roms/music ]]; then
+  mkdir -p /roms 2>/dev/null || true
+  ln -sfn /roms2/music /roms/music 2>/dev/null || true
+  log "Linked /roms/music -> /roms2/music (SD2-only music layout)."
+fi
+
 if ! command -v amixer >/dev/null 2>&1; then
   log "WARN: amixer not found; skipping ALSA initialization."
   exit 0

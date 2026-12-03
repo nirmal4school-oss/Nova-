@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# NOVA OS — On-Demand RK3326 Desktop Launcher (Xorg vt1 + gptokeyb + tint2 + Openbox)
+# NOVA OS v1.0.0 — On-Demand RK3326 Desktop Launcher (Xorg vt1 + gptokeyb + tint2 + Openbox)
 # Verified on physical R36 Ultra (GR36S-MB V1.4-2025-07-30):
 #   - Requires /etc/X11/Xwrapper.config (allowed_users=anybody, needs_root_rights=yes)
 #   - Requires /etc/X11/xorg.conf.d/20-modesetting.conf (Driver "modesetting", AccelMethod "none")
-#   - Launches xinit WITHOUT -nocursor so the mouse pointer stays visible
-#   - Maps Left Analog -> Mouse, A -> Left Click, B -> Right Click (Openbox menu),
-#     Select + Start -> clean exit back to NOVA Shell
+#   - Launches xinit /tmp/nova-xinitrc -- :0 vt1 WITHOUT -nocursor (visible pointer)
+#   - gptokeyb mapping:
+#       Left Stick  -> Mouse pointer (mouse_scale=512, mouse_delay=16)
+#       A           -> Left Click (mouse_left)
+#       B           -> Right Click (mouse_right — opens NOVA Openbox menu)
+#       X           -> Enter
+#       Y           -> Backspace
+#       L2 / R2     -> Mouse scroll wheel down / up
+#       Select+Start-> Clean exit back to NOVA Shell
 
 set -euo pipefail
 
@@ -50,20 +56,40 @@ find_gptokeyb() {
   return 1
 }
 
+find_gamecontrollerdb() {
+  local cand
+  for cand in \
+    "/usr/share/sdl2/gamecontrollerdb.txt" \
+    "/opt/inttools/gamecontrollerdb.txt" \
+    "/roms/ports/PortMaster/gamecontrollerdb.txt" \
+    "/roms2/ports/PortMaster/gamecontrollerdb.txt"; do
+    if [[ -f "${cand}" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 write_gptk_config() {
+  if [[ -f "/etc/nova/controller-desktop.gptk" ]]; then
+    cp -f "/etc/nova/controller-desktop.gptk" "${GPTK_CFG}"
+    chmod 0644 "${GPTK_CFG}"
+    return 0
+  fi
   cat > "${GPTK_CFG}" <<'EOF'
-# NOVA OS — R36 Ultra Controller-to-Mouse Desktop Profile
-# Select + Start exits Openbox cleanly and returns to NOVA Shell
+# NOVA OS v1.0.0 — Canonical R36 Ultra Controller-to-Desktop Profile (gptokeyb)
+# Select + Start sends SIGTERM to openbox and returns cleanly to NOVA Shell
 back = esc
 start = enter
 a = mouse_left
 b = mouse_right
-x = mouse_middle
-y = space
-l1 = pageup
-r1 = pagedown
-l2 = leftctrl
-r2 = leftalt
+x = enter
+y = backspace
+l1 = leftctrl
+r1 = tab
+l2 = mouse_wheel_down
+r2 = mouse_wheel_up
 up = up
 down = down
 left = left
@@ -117,7 +143,7 @@ EOF
 }
 
 if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
-  log "DRY-RUN: would prepare ${GPTK_CFG}, ${XINITRC_TMP}, start gptokeyb, and run: xinit ${XINITRC_TMP} -- :0 vt1"
+  log "DRY-RUN: would prepare ${GPTK_CFG}, ${XINITRC_TMP}, chmod 666 /dev/uinput, start gptokeyb (A=left click, B=right click, X=enter, Y=backspace, L2/R2=scroll), and run: xinit ${XINITRC_TMP} -- :0 vt1"
   exit 0
 fi
 
@@ -130,17 +156,15 @@ ensure_ark_openbox_config
 write_gptk_config
 write_xinitrc
 
-# Allow controller virtual uinput injection for gptokeyb
+# Allow virtual uinput pointer injection for gptokeyb
 if [[ -e /dev/uinput ]]; then
   chmod 666 /dev/uinput 2>/dev/null || true
 fi
 
 if GPTOKEYB_BIN="$(find_gptokeyb)"; then
-  log "Starting controller-to-mouse bridge via ${GPTOKEYB_BIN}..."
-  if [[ -f "/opt/inttools/gamecontrollerdb.txt" ]]; then
-    export SDL_GAMECONTROLLERCONFIG_FILE="/opt/inttools/gamecontrollerdb.txt"
-  elif [[ -f "/roms/ports/PortMaster/gamecontrollerdb.txt" ]]; then
-    export SDL_GAMECONTROLLERCONFIG_FILE="/roms/ports/PortMaster/gamecontrollerdb.txt"
+  log "Starting R36 Ultra controller-to-mouse bridge via ${GPTOKEYB_BIN}..."
+  if GCDB="$(find_gamecontrollerdb)"; then
+    export SDL_GAMECONTROLLERCONFIG_FILE="${GCDB}"
   fi
   "${GPTOKEYB_BIN}" "openbox" -c "${GPTK_CFG}" >/dev/null 2>&1 &
   GPTOKEYB_PID=$!

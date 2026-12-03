@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# NOVA OS — Unified Environment Session Manager (Phase 2 / Phase 6 / Phase 7)
-# Switches cleanly between ARCADE, MUSIC, and DESKTOP without rebooting,
-# keeping 1 GB RAM overhead strictly bounded (never auto-starting X11/Openbox/browser at boot).
-# Supports crash recovery (`recover`), graceful teardown (`shutdown`), and `NOVA_STATE_DIR`
-# override for non-root automated integration testing.
+# NOVA OS v1.0.0 — Unified Environment Session Manager (R36 Ultra / RK3326)
+# Coordinates foreground switching across MUSIC (nova_shell.py), ARCADE (EmulationStation),
+# DESKTOP (on-demand Xorg vt1 + Openbox + tint2), and SETTINGS without rebooting, while
+# strictly bounding 1 GB RAM overhead (never auto-starting X11/Openbox at boot).
+# Preserves `NOVA_DRY_RUN=1` and `NOVA_STATE_DIR` overrides for automated CI testing.
 
 set -euo pipefail
 
@@ -12,6 +12,9 @@ ENV_FILE="${STATE_DIR}/active_environment"
 PREV_ENV_FILE="${STATE_DIR}/previous_environment"
 SCRAPER_PAUSE_FILE="${STATE_DIR}/pause_scraper"
 GAMEPLAY_LOCK_FILE="${STATE_DIR}/gameplay_active"
+DESKTOP_LAUNCHER="${NOVA_DESKTOP_LAUNCHER:-/opt/nova/bin/nova-desktop-launch.sh}"
+ES_SCRIPT="${NOVA_ES_SCRIPT:-/usr/bin/emulationstation.sh}"
+ARK_USER="${NOVA_ARK_USER:-ark}"
 LOG_TAG="nova-session-manager"
 
 mkdir -p "${STATE_DIR}"
@@ -30,67 +33,20 @@ record_env() {
   mv -f "${ENV_FILE}.tmp" "${ENV_FILE}"
 }
 
-start_arcade_frontend() {
-  if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
-    log "DRY-RUN: would start EmulationStation frontend on tty1."
-    return 0
-  fi
-
-  # 1. Prefer ArkOS4Clone's native systemd unit if present
-  if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files emulationstation.service >/dev/null 2>&1; then
-    systemctl is-active --quiet emulationstation.service || systemctl start emulationstation.service 2>/dev/null || true
-    return 0
-  fi
-
-  # 2. Otherwise launch ArkOS wrapper or EmulationStation binary directly on tty1
-  if ! pgrep -f "emulationstation" >/dev/null 2>&1; then
-    local es_bin=""
-    for candidate in /usr/bin/emulationstation.sh /usr/local/bin/emulationstation.sh /usr/bin/emulationstation /usr/local/bin/emulationstation /opt/emulationstation/emulationstation; do
-      if [[ -x "${candidate}" ]]; then
-        es_bin="${candidate}"
-        break
-      fi
-    done
-
-    if [[ -n "${es_bin}" ]]; then
-      log "Starting EmulationStation (${es_bin}) on tty1..."
-      if id -u ark >/dev/null 2>&1 && command -v openvt >/dev/null 2>&1; then
-        openvt -c 1 -f -s -- su - ark -c "HOME=/home/ark ${es_bin}" >/var/log/nova-es.log 2>&1 &
-      elif command -v openvt >/dev/null 2>&1; then
-        openvt -c 1 -f -s -- "${es_bin}" >/var/log/nova-es.log 2>&1 &
-      else
-        "${es_bin}" >/var/log/nova-es.log 2>&1 &
-      fi
-    else
-      log "WARN: EmulationStation binary not found on system."
-    fi
-  fi
-}
-
-stop_arcade_frontend() {
-  if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
-    log "DRY-RUN: would stop EmulationStation frontend if active."
-    return 0
-  fi
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet emulationstation.service 2>/dev/null; then
-    systemctl stop emulationstation.service 2>/dev/null || true
-  fi
-  if pgrep -f "emulationstation" >/dev/null 2>&1; then
-    pkill -TERM -f "emulationstation" 2>/dev/null || true
-  fi
-}
-
 stop_desktop_session() {
   if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
-    log "DRY-RUN: would stop Openbox/Xorg if active."
+    log "DRY-RUN: would stop Openbox/Xorg/gptokeyb if active."
     return 0
+  fi
+  if pgrep -x gptokeyb >/dev/null 2>&1; then
+    pkill -TERM -x gptokeyb 2>/dev/null || true
   fi
   if pgrep -x openbox >/dev/null 2>&1; then
     log "Stopping Openbox desktop session to reclaim RAM..."
-    openbox --exit 2>/dev/null || pkill -TERM openbox 2>/dev/null || true
+    openbox --exit 2>/dev/null || pkill -TERM -x openbox 2>/dev/null || true
   fi
   if pgrep -x Xorg >/dev/null 2>&1; then
-    pkill -TERM Xorg 2>/dev/null || true
+    pkill -TERM -x Xorg 2>/dev/null || true
   fi
 }
 
@@ -115,16 +71,85 @@ ensure_mpd_running() {
   fi
 }
 
+release_audio_for_gameplay() {
+  if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
+    log "DRY-RUN: would pause MPD (mpc pause) and stop librespot.service to free audio & RAM for RetroArch."
+    return 0
+  fi
+  if command -v mpc >/dev/null 2>&1; then
+    mpc pause >/dev/null 2>&1 || true
+  fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet librespot.service 2>/dev/null; then
+    log "Stopping librespot.service to yield ALSA device and RAM to EmulationStation/RetroArch..."
+    systemctl stop librespot.service 2>/dev/null || true
+  fi
+}
+
+run_arcade_foreground() {
+  log "Launching ARCADE foreground session (EmulationStation as user ${ARK_USER} on tty1)..."
+  stop_desktop_session
+  release_audio_for_gameplay
+  touch "${GAMEPLAY_LOCK_FILE}"
+  pause_background_scraping
+  record_env "arcade"
+
+  if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
+    log "DRY-RUN: would run ${ES_SCRIPT} as ${ARK_USER} on /dev/tty1 and return to MUSIC on exit."
+    return 0
+  fi
+
+  local es_bin="${ES_SCRIPT}"
+  if [[ ! -x "${es_bin}" ]]; then
+    for cand in /usr/bin/emulationstation.sh /usr/local/bin/emulationstation.sh /usr/bin/emulationstation /usr/local/bin/emulationstation; do
+      if [[ -x "${cand}" ]]; then
+        es_bin="${cand}"
+        break
+      fi
+    done
+  fi
+
+  if [[ ! -x "${es_bin}" ]]; then
+    log "ERROR: EmulationStation launcher missing at ${ES_SCRIPT}; returning to MUSIC."
+    rm -f "${GAMEPLAY_LOCK_FILE}"
+    resume_background_scraping
+    record_env "music"
+    return 1
+  fi
+
+  printf '\033[H\033[2J' >/dev/tty1 2>/dev/null || true
+  set +e
+  if id -u "${ARK_USER}" >/dev/null 2>&1; then
+    if command -v runuser >/dev/null 2>&1; then
+      runuser -u "${ARK_USER}" -- env HOME="/home/${ARK_USER}" TERM=linux "${es_bin}" </dev/tty1 >/dev/tty1 2>&1
+    else
+      su - "${ARK_USER}" -c "${es_bin}" </dev/tty1 >/dev/tty1 2>&1
+    fi
+  else
+    "${es_bin}" </dev/tty1 >/dev/tty1 2>&1
+  fi
+  local es_rc=$?
+  set -e
+
+  log "EmulationStation exited (rc=${es_rc}) — returning cleanly to NOVA MUSIC."
+  rm -f "${GAMEPLAY_LOCK_FILE}"
+  resume_background_scraping
+  ensure_mpd_running
+  record_env "music"
+  return 0
+}
+
 switch_to() {
   local target="$1"
   case "${target}" in
+    arcade-foreground)
+      run_arcade_foreground
+      ;;
     arcade)
       log "Switching environment -> ARCADE"
       rm -f "${GAMEPLAY_LOCK_FILE}"
       stop_desktop_session
       resume_background_scraping
       record_env "arcade"
-      start_arcade_frontend
       ;;
     music)
       log "Switching environment -> MUSIC"
@@ -134,18 +159,26 @@ switch_to() {
       record_env "music"
       ;;
     desktop)
-      log "Switching environment -> DESKTOP (Debian / Openbox on-demand)"
+      log "Switching environment -> DESKTOP (On-demand Xorg vt1 + Openbox + tint2)"
       pause_background_scraping
-      stop_arcade_frontend
       record_env "desktop"
       if [[ "${NOVA_DRY_RUN:-0}" == "1" ]]; then
-        log "DRY-RUN: would launch startx /usr/bin/openbox-session"
-      elif command -v startx >/dev/null 2>&1; then
-        exec startx /usr/bin/openbox-session -- -nocursor
+        log "DRY-RUN: would execute ${DESKTOP_LAUNCHER}"
+        return 0
+      fi
+      if [[ -x "${DESKTOP_LAUNCHER}" ]]; then
+        set +e
+        "${DESKTOP_LAUNCHER}"
+        local desk_rc=$?
+        set -e
+        log "Desktop session exited (rc=${desk_rc}) — reclaiming RAM and returning to MUSIC."
+        stop_desktop_session
+        resume_background_scraping
+        ensure_mpd_running
+        record_env "music"
       else
-        log "WARN: startx/openbox not installed on this host; falling back to ARCADE."
-        record_env "arcade"
-        start_arcade_frontend
+        log "WARN: Desktop launcher not found at ${DESKTOP_LAUNCHER}; falling back to MUSIC."
+        record_env "music"
         return 1
       fi
       ;;
@@ -156,7 +189,8 @@ switch_to() {
       record_env "settings"
       ;;
     gameplay-enter)
-      log "Entering emulator gameplay — pausing background scrapers and locking UI input"
+      log "Entering emulator gameplay — pausing MPD/librespot, pausing background scrapers, and locking UI input"
+      release_audio_for_gameplay
       touch "${GAMEPLAY_LOCK_FILE}"
       pause_background_scraping
       ;;
@@ -165,7 +199,6 @@ switch_to() {
       rm -f "${GAMEPLAY_LOCK_FILE}"
       resume_background_scraping
       record_env "arcade"
-      start_arcade_frontend
       ;;
     recover)
       log "Session crash recovery invoked — clearing locks, stopping hung desktop, returning to ARCADE"
@@ -173,7 +206,6 @@ switch_to() {
       stop_desktop_session
       resume_background_scraping
       record_env "arcade"
-      start_arcade_frontend
       ;;
     shutdown)
       log "Graceful NOVA OS session teardown — pausing scrapers and stopping desktop"
@@ -185,11 +217,11 @@ switch_to() {
       if [[ -f "${ENV_FILE}" ]]; then
         cat "${ENV_FILE}"
       else
-        echo "arcade"
+        echo "music"
       fi
       ;;
     *)
-      echo "Usage: $0 {arcade|music|desktop|settings|gameplay-enter|gameplay-exit|recover|shutdown|status}" >&2
+      echo "Usage: $0 {arcade-foreground|arcade|music|desktop|settings|gameplay-enter|gameplay-exit|recover|shutdown|status}" >&2
       exit 2
       ;;
   esac

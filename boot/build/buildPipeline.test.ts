@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, stat, lstat, readlink } from 'node:fs/promises';
+import { readFile, stat, lstat, readlink, access } from 'node:fs/promises';
 import path from 'node:path';
 
 const execFileAsync = promisify(execFile);
@@ -36,12 +36,14 @@ test('build-nova-image.sh --fetch-base blocks unpinned URL or SHA-256 checksums'
 
 test('nova-build.conf and 32 GB partition template preserve Rockchip 16 MiB U-Boot offset and valid budgets', async () => {
   const conf = await readFile(path.join(REPO_ROOT, 'boot/build/nova-build.conf'), 'utf8');
-  assert.match(conf, /NOVA_VERSION="0\.2\.0-alpha"/);
+  assert.match(conf, /NOVA_VERSION="1\.0\.0"/);
   assert.match(conf, /NOVA_OUTPUT_NAME="NOVA-R36Ultra\.img"/);
   assert.match(conf, /NOVA_OUTPUT_ARCHIVE="NOVA-R36Ultra\.img\.xz"/);
   assert.match(conf, /NOVA_OUTPUT_SHA256="NOVA-R36Ultra\.img\.sha256"/);
+  assert.match(conf, /NOVA_SETTINGS_PATH="\/var\/lib\/nova\/settings\.json"/);
   assert.match(conf, /PART_BOOT_SIZE_MIB=256/);
   assert.match(conf, /PART_ROOTFS_SIZE_MIB=8192/);
+  assert.match(conf, /"python3-pygame"/);
   assert.match(conf, /"tint2"/);
   assert.match(conf, /"netsurf-gtk"/);
   assert.match(conf, /"matchbox-keyboard"/);
@@ -71,7 +73,6 @@ test('nova-pkg.sh enforces confirmation guards, rejects malformed package names,
   const pkgScript = path.join(REPO_ROOT, 'core/services/nova-pkg.sh');
   await execFileAsync('bash', ['-n', pkgScript]);
 
-  // Refuses install without --yes confirmation
   await assert.rejects(
     () => execFileAsync('bash', [pkgScript, '--dry-run', 'install', 'htop']),
     (err: { code?: number; stderr?: string }) => {
@@ -81,7 +82,6 @@ test('nova-pkg.sh enforces confirmation guards, rejects malformed package names,
     }
   );
 
-  // Rejects command/flag injection in package name
   await assert.rejects(
     () => execFileAsync('bash', [pkgScript, '--dry-run', '--yes', 'install', ';rm -rf /']),
     (err: { code?: number; stderr?: string }) => {
@@ -91,7 +91,6 @@ test('nova-pkg.sh enforces confirmation guards, rejects malformed package names,
     }
   );
 
-  // Succeeds with --dry-run --yes for valid package
   const okInstall = await execFileAsync('bash', [pkgScript, '--dry-run', '--yes', 'install', 'netsurf-gtk']);
   assert.match(okInstall.stdout, /apt-get install -y --no-install-recommends netsurf-gtk/);
 });
@@ -116,7 +115,7 @@ test('build-nova-image.sh rejects R36 Ultra X DTB and flash-nova-sd.sh defaults 
   assert.match(listRes.stdout, /Removable Storage Drives Detected/);
 });
 
-test('build-nova-image.sh --validate-stage stages complete rootfs overlay and verifies systemd dependencies', async () => {
+test('build-nova-image.sh --validate-stage stages lean rootfs overlay (zero .ts bloat) and verifies systemd dependencies', async () => {
   const res = await execFileAsync('bash', [BUILD_SCRIPT, '--validate-stage']);
   assert.match(res.stdout, /Staged \d+ files and 5 verified systemd symlinks/);
 
@@ -126,13 +125,24 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
   );
   const manifest = JSON.parse(manifestRaw);
   assert.equal(manifest.mode, 'validate-stage');
+  assert.equal(manifest.version, '1.0.0');
   assert.equal(manifest.diskImageAssembled, false);
   assert.equal(manifest.hardwareVerified, false);
-  assert.ok(manifest.stagedFiles >= 35);
+  assert.ok(manifest.stagedFiles >= 30);
   assert.equal(manifest.stagedSymlinks, 5);
 
-  // Verify systemd unit boot ordering, tty1 ownership, and ExecStart binaries exist in staged rootfs
   const stageRoot = path.join(REPO_ROOT, 'build-work/stage-rootfs');
+
+  // Verify NO uncompiled TypeScript .ts files were staged into /opt/nova/runtime/
+  await assert.rejects(() => access(path.join(stageRoot, 'opt/nova/runtime')));
+
+  // Verify shared JSON config exists in both default & active /var/lib/nova/settings.json paths
+  const defaultCfg = JSON.parse(await readFile(path.join(stageRoot, 'opt/nova/config/default-settings.json'), 'utf8'));
+  const varCfg = JSON.parse(await readFile(path.join(stageRoot, 'var/lib/nova/settings.json'), 'utf8'));
+  assert.equal(defaultCfg.theme.themeId, 'nova-classic');
+  assert.equal(varCfg.theme.themeId, 'nova-classic');
+
+  // Verify systemd unit boot ordering, tty1 ownership, RestartSec=1, and ExecStart binaries exist in staged rootfs
   const sessionUnit = await readFile(
     path.join(stageRoot, 'etc/systemd/system/nova-session.service'),
     'utf8'
@@ -144,11 +154,12 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
   assert.match(sessionUnit, /Conflicts=getty@tty1\.service emulationstation\.service/);
   assert.match(sessionUnit, /ExecStart=\/usr\/bin\/python3 \/opt\/nova\/ui\/nova_shell\.py/);
   assert.match(sessionUnit, /ExecStopPost=\/opt\/nova\/bin\/nova-session-manager\.sh shutdown/);
+  assert.match(sessionUnit, /RestartSec=1/);
   assert.match(sessionUnit, /After=.*nova-audio\.service/);
   assert.match(sessionUnit, /After=.*nova-boot-splash\.service/);
   assert.doesNotMatch(sessionUnit, /ExecStop=.*gameplay-enter/);
 
-  // Verify every ExecStart script and native Python shell exists and is executable inside staged rootfs
+  // Verify every ExecStart script, native Python shell, and EASYROMS recovery launcher exists & is executable
   const expectedBins = [
     'opt/nova/ui/nova_shell.py',
     'opt/nova/bin/nova-session-manager.sh',
@@ -159,7 +170,6 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
     'opt/nova/bin/nova-power-monitor.sh',
     'opt/nova/bin/nova-boot-splash.sh',
     'opt/nova/bin/nova-r36ultra-probe.sh',
-    'opt/nova/runtime/core/runtime/nova-ctl.ts',
     'roms/ports/NOVA Desktop.sh',
     'roms/ports/NOVA Hardware Probe.sh',
   ];
@@ -169,7 +179,7 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
     assert.ok((info.mode & 0o111) !== 0, `Expected executable mode on: ${rel}`);
   }
 
-  // Verify RK3326 hardware-verified Xorg configs & custom Openbox menu for user ark
+  // Verify RK3326 hardware-verified Xorg configs & canonical Openbox menu for user ark
   const xwrapper = await readFile(path.join(stageRoot, 'etc/X11/Xwrapper.config'), 'utf8');
   assert.match(xwrapper, /allowed_users=anybody/);
   assert.match(xwrapper, /needs_root_rights=yes/);
@@ -185,7 +195,38 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
   assert.match(arkMenu, /pcmanfm/);
   assert.match(arkMenu, /Return to Arcade\/NOVA Shell/);
 
-  // Verify least-privilege udev rules, themeEngine, boot profile, evidence inventory & device profile JSON are staged cleanly
+  // Verify 1:1 file size parity between canonical repo sources and fresh staged rootfs
+  const parityPairs: Array<[string, string]> = [
+    ['core/ui/nova_shell.py', 'opt/nova/ui/nova_shell.py'],
+    ['core/desktop/openbox/menu.xml', 'etc/xdg/openbox/menu.xml'],
+    ['core/desktop/openbox/rc.xml', 'etc/xdg/openbox/rc.xml'],
+    ['core/desktop/openbox/tint2rc', 'etc/xdg/openbox/tint2rc'],
+    ['core/desktop/openbox/controller-desktop.gptk', 'etc/nova/controller-desktop.gptk'],
+    ['music/playback/mpd.conf', 'etc/mpd.conf'],
+  ];
+  for (const [srcRel, dstRel] of parityPairs) {
+    const srcStat = await stat(path.join(REPO_ROOT, srcRel));
+    const dstStat = await stat(path.join(stageRoot, dstRel));
+    assert.equal(dstStat.size, srcStat.size, `Staged file size mismatch for ${srcRel} -> ${dstRel}`);
+  }
+
+  // Verify unified controller-desktop.gptk matches nova-desktop-launch.sh mapping exactly
+  const gptk = await readFile(path.join(stageRoot, 'etc/nova/controller-desktop.gptk'), 'utf8');
+  assert.match(gptk, /a = mouse_left/);
+  assert.match(gptk, /b = mouse_right/);
+  assert.match(gptk, /x = enter/);
+  assert.match(gptk, /y = backspace/);
+  assert.match(gptk, /l2 = mouse_wheel_down/);
+  assert.match(gptk, /r2 = mouse_wheel_up/);
+
+  // Verify MPD uses /roms/music + shared non-exclusive ALSA default + software mixer
+  const mpdConf = await readFile(path.join(stageRoot, 'etc/mpd.conf'), 'utf8');
+  assert.match(mpdConf, /music_directory\s+"\/roms\/music"/);
+  assert.match(mpdConf, /device\s+"default"/);
+  assert.match(mpdConf, /mixer_type\s+"software"/);
+  assert.doesNotMatch(mpdConf, /device\s+"hw:/);
+
+  // Verify udev rules, boot profile template & device profile JSON are staged cleanly
   const udevInfo = await stat(path.join(stageRoot, 'etc/udev/rules.d/99-nova-r36ultra.rules'));
   assert.ok(udevInfo.isFile());
   const bootTmpl = await readFile(path.join(stageRoot, 'etc/nova/r36-ultra-boot.ini.tmpl'), 'utf8');

@@ -44,7 +44,7 @@ import { NovaQuickMenu } from './nova/NovaQuickMenu';
 
 type SimulatorTab = NovaEnvironment | 'onboarding';
 
-const ENV_CYCLE: NovaEnvironment[] = ['arcade', 'music', 'desktop', 'settings'];
+const ENV_CYCLE: NovaEnvironment[] = ['music', 'arcade', 'desktop', 'settings'];
 const THEME_STORAGE_KEY = 'nova_os_theme_prefs_v1';
 
 function loadSavedThemePrefs(): {
@@ -72,7 +72,7 @@ function loadSavedThemePrefs(): {
 }
 
 export function NovaSimulatorSection() {
-  const [navState, setNavState] = useState(() => createInitialNavigationState('arcade'));
+  const [navState, setNavState] = useState(() => createInitialNavigationState('music'));
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Persistent multi-theme state (shared with core/theme/themeEngine.ts)
@@ -106,6 +106,13 @@ export function NovaSimulatorSection() {
   const [wifiEnabled, setWifiEnabled] = useState(true);
   const [volumePercent, setVolumePercent] = useState(80);
   const [brightnessPercent, setBrightnessPercent] = useState(85);
+  const [hudToast, setHudToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hudToast) return;
+    const t = window.setTimeout(() => setHudToast(null), 1400);
+    return () => window.clearTimeout(t);
+  }, [hudToast]);
 
   const activeTab: SimulatorTab = showOnboarding ? 'onboarding' : navState.activeEnv;
 
@@ -319,13 +326,25 @@ export function NovaSimulatorSection() {
 
       if (navState.quickMenuOpen || navState.gameplayInputLocked) return;
 
-      // L1 / R1 shoulder environment switching ([ / ]) across Arcade, Music, Desktop, Settings
-      if (e.key === '[' || e.key === ']') {
+      // L1 / R1 shoulder environment switching (Q / E or [ / ]) across Music, Arcade, Desktop, Settings
+      if (e.key === '[' || e.key === ']' || e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         const curIdx = ENV_CYCLE.indexOf(navState.activeEnv);
-        const delta = e.key === ']' ? 1 : -1;
+        const delta = e.key === ']' || e.key === 'e' || e.key === 'E' ? 1 : -1;
         const nextEnv = ENV_CYCLE[(curIdx + delta + ENV_CYCLE.length) % ENV_CYCLE.length];
         switchEnvironment(nextEnv);
+        return;
+      }
+
+      // L2 / R2 hardware ALSA volume control (- / =) in 5% steps with transient HUD toast
+      if (e.key === '-' || e.key === '_' || e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        const step = e.key === '-' || e.key === '_' ? -5 : 5;
+        setVolumePercent((prev) => {
+          const next = Math.max(0, Math.min(100, prev + step));
+          setHudToast(`ALSA VOLUME  ${next}%`);
+          return next;
+        });
         return;
       }
 
@@ -395,11 +414,11 @@ export function NovaSimulatorSection() {
         <div
           role="tablist"
           aria-label="Switch NOVA OS environment without rebooting"
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#11151C] p-1 self-start"
+          className="inline-flex flex-wrap xl:flex-nowrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#11151C] p-1 self-start shrink-0"
         >
           {[
-            { id: 'arcade' as const, label: 'Arcade', icon: Gamepad2 },
             { id: 'music' as const, label: 'Music', icon: Music },
+            { id: 'arcade' as const, label: 'Arcade', icon: Gamepad2 },
             { id: 'desktop' as const, label: 'Desktop', icon: Monitor },
             { id: 'settings' as const, label: 'Settings', icon: Settings },
             { id: 'onboarding' as const, label: 'First Boot', icon: Sparkles },
@@ -413,7 +432,7 @@ export function NovaSimulatorSection() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => switchEnvironment(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   active ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -582,6 +601,7 @@ export function NovaSimulatorSection() {
             {activeTab === 'music' && (
               <NovaMusicView
                 theme={effectiveTheme.theme}
+                animationsDisabled={effectiveTheme.animationsDisabled}
                 musicState={musicState}
                 volumePercent={volumePercent}
                 onChangeMusicState={setMusicState}
@@ -629,10 +649,27 @@ export function NovaSimulatorSection() {
 
             {activeTab === 'onboarding' && (
               <NovaOnboardingView
+                theme={effectiveTheme.theme}
+                animationsDisabled={effectiveTheme.animationsDisabled}
                 onboarding={onboarding}
                 onChangeOnboarding={setOnboarding}
-                onFinishToArcade={() => switchEnvironment('arcade')}
+                onFinishToMusic={() => switchEnvironment('music')}
               />
+            )}
+
+            {/* Transient L2/R2 Volume / System HUD Toast */}
+            {hudToast && (
+              <div
+                className="pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 font-mono text-[10px] font-bold tracking-wider uppercase shadow-lg"
+                style={{
+                  backgroundColor: tokens.barBg,
+                  color: tokens.accentHex,
+                  border: `1px solid ${tokens.accentHex}`,
+                  borderRadius: `${tokens.buttonRadiusPx}px`,
+                }}
+              >
+                {hudToast}
+              </div>
             )}
 
             {/* Persistent Hardware Controller Legend Footer */}
@@ -646,21 +683,24 @@ export function NovaSimulatorSection() {
             >
               <div className="flex items-center gap-2.5 truncate">
                 <span>
-                  <strong style={{ color: tokens.textPrimary }}>↑↓←→</strong> Move
+                  <strong style={{ color: tokens.textPrimary }}>↑↓←→</strong> D-Pad
                 </span>
                 <span>
-                  <strong style={{ color: tokens.textPrimary }}>Enter (A)</strong> Confirm
+                  <strong style={{ color: tokens.textPrimary }}>Enter</strong> A
                 </span>
                 <span>
-                  <strong style={{ color: tokens.textPrimary }}>Esc (B)</strong> Back
+                  <strong style={{ color: tokens.textPrimary }}>Esc</strong> B
                 </span>
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
                 <span>
-                  <strong style={{ color: tokens.textPrimary }}>[ / ]</strong> L1/R1
+                  <strong style={{ color: tokens.textPrimary }}>Q/E</strong> L1/R1
                 </span>
                 <span>
-                  <strong style={{ color: tokens.textPrimary }}>M</strong> Menu
+                  <strong style={{ color: tokens.textPrimary }}>-/=</strong> L2/R2
+                </span>
+                <span>
+                  <strong style={{ color: tokens.textPrimary }}>M</strong> FN
                 </span>
               </div>
             </footer>

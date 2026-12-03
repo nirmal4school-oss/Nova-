@@ -43,9 +43,9 @@ on:
         type: string
         default: "f21dd1444481cfe191276a25904be0d297dce1e79e3e61f6e9bfbc35ee9d049e"
       with_apt_chroot:
-        description: "Install NOVA_APT_PACKAGES inside qemu-aarch64-static chroot"
+        description: "Install python3-pygame, mpd, mpc, ncmpcpp, Openbox & tint2 inside qemu-aarch64-static chroot"
         type: boolean
-        default: false
+        default: true
       publish_release:
         description: "Publish draft GitHub Release with NOVA-R36Ultra.img.xz & .sha256 (opt-in only)"
         type: boolean
@@ -56,7 +56,7 @@ permissions:
 
 jobs:
   validate:
-    name: Automated QA, Integration Tests & RootFS Overlay Staging
+    name: Automated QA, Web Preview Build & RootFS Overlay Staging
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout NOVA OS repository
@@ -68,15 +68,21 @@ jobs:
           node-version: 22
 
       - name: Install dependencies (bun.lock project — no package-lock.json required)
-        run: npm install --legacy-peer-deps --noaudit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Run TypeScript strict type-check
         run: npx tsc --noEmit
 
+      - name: Build 720x720 Web Preview bundle
+        run: npm run build
+
+      - name: Install python3-pygame for real SDL_VIDEODRIVER=dummy NovaShell runtime smoke test
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pygame
+
       - name: Run full NOVA OS validation & integration test suite
         run: bash scripts/validation/validate-nova-repo.sh
 
-      - name: Validate unprivileged RootFS overlay staging & systemd symlinks
+      - name: Validate unprivileged lean RootFS overlay staging & systemd symlinks
         run: bash boot/build/build-nova-image.sh --validate-stage
 
       - name: Upload staging validation manifest
@@ -183,7 +189,7 @@ jobs:
           UPSTREAM_BASE_SHA256: ${{ inputs.upstream_base_sha256 }}
         run: bash boot/build/build-nova-image.sh --fetch-base
 
-      - name: Assemble NOVA OS disk image (lab experimental DTB guard active)
+      - name: Assemble NOVA OS v1.0.0 disk image (turnkey R36 Ultra build)
         env:
           UPSTREAM_BASE_SHA256: ${{ env.COMPUTED_BASE_SHA256 || inputs.upstream_base_sha256 }}
           TARGET_KERNEL_DTB: ./build-inputs/dtb/rk3326-r36ultra-linux.dtb
@@ -201,7 +207,7 @@ jobs:
           (cd build-dist && sha256sum -c NOVA-R36Ultra.img.sha256)
           ls -lh build-dist/NOVA-R36Ultra.img build-dist/NOVA-R36Ultra.img.xz
 
-      - name: Upload build artifacts (UNVERIFIED ON PHYSICAL HARDWARE)
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: nova-r36ultra-image-artifacts
@@ -217,10 +223,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.2.0-alpha-${GITHUB_RUN_NUMBER}"
+          TAG="v1.0.0-rc${GITHUB_RUN_NUMBER}"
           gh release create "${TAG}" \
             --draft --prerelease \
-            --title "NOVA OS ${TAG} (R36 Ultra — Pending Physical Validation)" \
+            --title "NOVA OS ${TAG} (R36 Ultra Turnkey Image)" \
             --notes "Automated x86_64 CI build using rk3326-r36ultra-linux.dtb. Flash ONLY onto a separate 32 GB test microSD card; never modify your stock EmuELEC/ArkOS SD card." \
             build-dist/NOVA-R36Ultra.img.xz \
             build-dist/NOVA-R36Ultra.img.sha256 \

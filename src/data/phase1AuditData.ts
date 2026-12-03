@@ -264,9 +264,9 @@ export const MASTER_PHASES: PhaseTrackerItem[] = [
     testSummary: 'Openbox rc.xml/menu.xml/autostart/tint2rc staged in --validate-stage & session switcher tested.',
     testFiles: ['boot/build/buildPipeline.test.ts', 'core/runtime/novaRuntime.integration.test.ts'],
     deliverables: [
-      'desktop/openbox/rc.xml',
-      'desktop/openbox/tint2rc',
-      'desktop/shortcuts/controller-desktop.gptk',
+      'core/desktop/openbox/rc.xml',
+      'core/desktop/openbox/tint2rc',
+      'core/desktop/openbox/controller-desktop.gptk',
       'src/components/nova/NovaDesktopView.tsx',
     ],
     blocker: 'X11/Openbox 720×720 DPI scaling & browser RAM footprint require physical hardware check.',

@@ -1,7 +1,15 @@
 node_modules/
 /build/
+build-work/
+build-dist/
 dist/
 coverage/
+.aistudio/
+.playwright-cli/
+__pycache__/
+*.pyc
+*.img
+*.img.*
 .DS_Store
 *.log
 .env*

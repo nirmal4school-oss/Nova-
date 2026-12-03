@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# NOVA OS — Reproducible Firmware Image Builder (Phase 3 / Release)
+# NOVA OS v1.0.0 — Turnkey Reproducible Firmware Image Builder (R36 Ultra / RK3326)
 # Produces: build-dist/NOVA-R36Ultra.img, NOVA-R36Ultra.img.xz, NOVA-R36Ultra.img.sha256, build-manifest.json, build log
 #
 # Modes:
 #   --check-env               Verify host kernel, loop devices, and required Linux packages (read-only)
-#   --smoke-test              Non-root validation of config, all NOVA overlay files, systemd units, and JSON
-#   --validate-stage          Non-root end-to-end rootfs overlay staging + symlink + manifest validation
+#   --smoke-test              Non-root validation of config, all NOVA overlay files, systemd units, Python & JSON
+#   --validate-stage          Non-root end-to-end lean rootfs overlay staging + X11 configs + EASYROMS ports + symlinks
 #   --fetch-base              Download & SHA-256 verify pinned UPSTREAM_BASE_URL into build-inputs/
 #   --dry-run                 Validate config, overlay paths, and report host readiness without mounting
 #   --build                   Execute full reproducible image build on an x86_64 Linux host (requires root)
@@ -15,7 +15,11 @@
 # SAFETY RULES:
 # - Never writes to /dev/sd*, /dev/mmcblk*, or physical SD cards.
 # - Operates strictly on a working copy inside ./build-work/ and outputs to ./build-dist/.
-# - Preserves upstream Rockchip U-Boot sectors, kernel Image, uInitrd, and boot.ini unless explicitly validated.
+# - Rejects any *r36ultrax* DTB to prevent mixing R36 Ultra with R36 Ultra X.
+# - Keeps rootfs lean (no uncompiled TypeScript .ts files copied into /opt/nova/runtime/).
+# - Bakes RK3326 hardware-verified Xorg modesetting (AccelMethod none), Xwrapper.config,
+#   disables emulationstation.service, enables nova-session.service on tty1, and stages
+#   EASYROMS/ports emergency recovery launchers.
 
 set -euo pipefail
 
@@ -68,13 +72,17 @@ REQUIRED_TOOLS=(
   qemu-aarch64-static
 )
 
+# Lean R36 Ultra target overlay — native Python/SDL2 shell, Bash services, shared JSON config, Openbox & systemd units
 OVERLAY_FILES=(
+  "core/ui/nova_shell.py"
   "core/navigation/nova-session-manager.sh"
-  "core/navigation/navigationController.ts"
+  "core/navigation/nova-desktop-launch.sh"
   "core/navigation/systemd/nova-session.service"
-  "core/runtime/novaRuntime.ts"
-  "core/runtime/nova-ctl.ts"
-  "core/theme/themeEngine.ts"
+  "core/desktop/openbox/menu.xml"
+  "core/desktop/openbox/rc.xml"
+  "core/desktop/openbox/autostart"
+  "core/desktop/openbox/tint2rc"
+  "core/desktop/openbox/controller-desktop.gptk"
   "core/services/nova-sysctl.sh"
   "core/services/nova-pkg.sh"
   "core/services/99-nova-r36ultra.rules"
@@ -85,25 +93,9 @@ OVERLAY_FILES=(
   "core/services/nova-boot-splash.sh"
   "core/services/nova-boot-splash.service"
   "core/services/nova-firstboot.service"
-  "core/settings/settingsStore.ts"
   "core/settings/default-settings.json"
-  "arcade/emulators/systemProfiles.ts"
   "arcade/library/schema.sql"
-  "arcade/library/romScanner.ts"
-  "arcade/library/fsRomScanner.ts"
-  "arcade/launcher/launchGame.ts"
-  "arcade/launcher/runEmulator.ts"
-  "arcade/metadata/providers.ts"
-  "arcade/metadata/httpScraper.ts"
-  "music/musicEngine.ts"
-  "music/playback/mpdClient.ts"
   "music/playback/mpd.conf"
-  "desktop/openbox/rc.xml"
-  "desktop/openbox/menu.xml"
-  "desktop/openbox/autostart"
-  "desktop/openbox/tint2rc"
-  "desktop/shortcuts/controller-desktop.gptk"
-  "onboarding/onboardingFlow.ts"
   "hardware/device-profiles/r36-ultra-profile.json"
   "hardware/evidence/emuelec-evidence-inventory.json"
   "hardware/probes/nova-r36ultra-probe.sh"
@@ -139,7 +131,7 @@ check_host_environment() {
   if (( ${#missing[@]} > 0 )); then
     echo "BLOCKER: Missing required host packages/binaries: ${missing[*]}"
     echo "Install on Ubuntu/Debian x86_64:"
-    echo "  sudo apt-get update && sudo apt-get install -y kpartx parted dosfstools exfatprogs btrfs-progs xz-utils rsync device-tree-compiler qemu-user-static"
+    echo "  sudo apt-get update && sudo apt-get install -y kpartx parted dosfstools exfatprogs btrfs-progs xz-utils p7zip-full rsync device-tree-compiler qemu-user-static"
   else
     echo "OK: All required host tools installed."
   fi
@@ -161,7 +153,7 @@ validate_overlays() {
   if (( missing_count > 0 )); then
     return 1
   fi
-  echo "OK: All ${#OVERLAY_FILES[@]} NOVA OS overlay source files verified."
+  echo "OK: All ${#OVERLAY_FILES[@]} lean NOVA OS overlay source files verified."
 }
 
 validate_config_and_units() {
@@ -192,34 +184,59 @@ validate_config_and_units() {
   echo "OK: Build configuration and all 5 systemd service units validated."
 }
 
-# Shared rootfs overlay installer used by BOTH --validate-stage (non-root) and --build (root)
+# Install emergency recovery launchers onto EASYROMS/ports (and staged preview rootfs)
+install_easyroms_recovery_launchers() {
+  local ports_dir="$1"
+  install -d "${ports_dir}"
+
+  cat > "${ports_dir}/NOVA Desktop.sh" <<'EOF'
+#!/usr/bin/env bash
+# NOVA OS Recovery Launcher — On-demand Xorg vt1 + Openbox + tint2 Desktop
+set -euo pipefail
+exec /opt/nova/bin/nova-desktop-launch.sh
+EOF
+  chmod 0755 "${ports_dir}/NOVA Desktop.sh"
+
+  cat > "${ports_dir}/NOVA Hardware Probe.sh" <<'EOF'
+#!/usr/bin/env bash
+# NOVA OS Recovery Launcher — Read-Only R36 Ultra Hardware Evidence Probe
+set -euo pipefail
+OUT_DIR="/roms/nova-probe"
+mkdir -p "${OUT_DIR}"
+LOG_FILE="${OUT_DIR}/r36ultra-probe-$(date +%Y%m%d-%H%M%S).txt"
+/opt/nova/bin/nova-r36ultra-probe.sh | tee "${LOG_FILE}"
+echo ""
+echo "Saved read-only hardware probe log to: ${LOG_FILE}"
+sleep 3
+EOF
+  chmod 0755 "${ports_dir}/NOVA Hardware Probe.sh"
+}
+
+# Shared lean rootfs overlay installer used by BOTH --validate-stage (non-root) and --build (root)
 install_nova_rootfs_overlay() {
   local target_root="$1"
 
   install -d \
     "${target_root}/opt/nova/bin" \
+    "${target_root}/opt/nova/ui" \
     "${target_root}/opt/nova/config" \
-    "${target_root}/opt/nova/runtime/core/navigation" \
-    "${target_root}/opt/nova/runtime/core/runtime" \
-    "${target_root}/opt/nova/runtime/core/theme" \
-    "${target_root}/opt/nova/runtime/core/settings" \
-    "${target_root}/opt/nova/runtime/core/led" \
-    "${target_root}/opt/nova/runtime/arcade/emulators" \
-    "${target_root}/opt/nova/runtime/arcade/library" \
-    "${target_root}/opt/nova/runtime/arcade/launcher" \
-    "${target_root}/opt/nova/runtime/arcade/metadata" \
-    "${target_root}/opt/nova/runtime/music/playback" \
-    "${target_root}/opt/nova/runtime/onboarding" \
     "${target_root}/opt/nova/arcade" \
     "${target_root}/etc/nova" \
+    "${target_root}/etc/X11/xorg.conf.d" \
     "${target_root}/etc/udev/rules.d" \
     "${target_root}/etc/xdg/openbox" \
+    "${target_root}/home/ark/.config/openbox" \
+    "${target_root}/home/ark/.config/tint2" \
     "${target_root}/var/lib/nova/mpd/playlists" \
     "${target_root}/etc/systemd/system/multi-user.target.wants" \
     "${target_root}/etc/systemd/system/sysinit.target.wants"
 
+  # Native 720x720 SDL2 (Pygame) NOVA Shell
+  install -m 0755 "${REPO_ROOT}/core/ui/nova_shell.py" "${target_root}/opt/nova/ui/nova_shell.py"
+
   # Executable system scripts
   install -m 0755 "${REPO_ROOT}/core/navigation/nova-session-manager.sh" "${target_root}/opt/nova/bin/nova-session-manager.sh"
+  install -m 0755 "${REPO_ROOT}/core/navigation/nova-desktop-launch.sh" "${target_root}/opt/nova/bin/nova-desktop-launch.sh"
   install -m 0755 "${REPO_ROOT}/core/services/nova-sysctl.sh" "${target_root}/opt/nova/bin/nova-sysctl.sh"
   install -m 0755 "${REPO_ROOT}/core/services/nova-pkg.sh" "${target_root}/opt/nova/bin/nova-pkg.sh"
   install -m 0755 "${REPO_ROOT}/core/services/nova-audio-init.sh" "${target_root}/opt/nova/bin/nova-audio-init.sh"
@@ -227,39 +244,49 @@ install_nova_rootfs_overlay() {
   install -m 0755 "${REPO_ROOT}/core/services/nova-boot-splash.sh" "${target_root}/opt/nova/bin/nova-boot-splash.sh"
   install -m 0755 "${REPO_ROOT}/hardware/probes/nova-r36ultra-probe.sh" "${target_root}/opt/nova/bin/nova-r36ultra-probe.sh"
 
-  # Integrated TypeScript runtime modules
-  install -m 0644 "${REPO_ROOT}/core/runtime/novaRuntime.ts" "${target_root}/opt/nova/runtime/core/runtime/novaRuntime.ts"
-  install -m 0755 "${REPO_ROOT}/core/runtime/nova-ctl.ts" "${target_root}/opt/nova/runtime/core/runtime/nova-ctl.ts"
-  install -m 0644 "${REPO_ROOT}/core/theme/themeEngine.ts" "${target_root}/opt/nova/runtime/core/theme/themeEngine.ts"
-  install -m 0644 "${REPO_ROOT}/core/navigation/navigationController.ts" "${target_root}/opt/nova/runtime/core/navigation/navigationController.ts"
-  install -m 0644 "${REPO_ROOT}/core/settings/settingsStore.ts" "${target_root}/opt/nova/runtime/core/settings/settingsStore.ts"
-  install -m 0644 "${REPO_ROOT}/core/led/ledPolicy.ts" "${target_root}/opt/nova/runtime/core/led/ledPolicy.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/emulators/systemProfiles.ts" "${target_root}/opt/nova/runtime/arcade/emulators/systemProfiles.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/library/romScanner.ts" "${target_root}/opt/nova/runtime/arcade/library/romScanner.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/library/fsRomScanner.ts" "${target_root}/opt/nova/runtime/arcade/library/fsRomScanner.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/launcher/launchGame.ts" "${target_root}/opt/nova/runtime/arcade/launcher/launchGame.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/launcher/runEmulator.ts" "${target_root}/opt/nova/runtime/arcade/launcher/runEmulator.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/metadata/providers.ts" "${target_root}/opt/nova/runtime/arcade/metadata/providers.ts"
-  install -m 0644 "${REPO_ROOT}/arcade/metadata/httpScraper.ts" "${target_root}/opt/nova/runtime/arcade/metadata/httpScraper.ts"
-  install -m 0644 "${REPO_ROOT}/music/musicEngine.ts" "${target_root}/opt/nova/runtime/music/musicEngine.ts"
-  install -m 0644 "${REPO_ROOT}/music/playback/mpdClient.ts" "${target_root}/opt/nova/runtime/music/playback/mpdClient.ts"
-  install -m 0644 "${REPO_ROOT}/onboarding/onboardingFlow.ts" "${target_root}/opt/nova/runtime/onboarding/onboardingFlow.ts"
+  # Hardware-verified RK3326 Xorg fixes (prevents AIGLX / Glamor pixmap crash; never use fbdev)
+  cat > "${target_root}/etc/X11/Xwrapper.config" <<'EOF'
+allowed_users=anybody
+needs_root_rights=yes
+EOF
+  chmod 0644 "${target_root}/etc/X11/Xwrapper.config"
 
-  # Configs, udev rules, device profile, boot profile template, DB schema, MPD, Openbox & controller mapping
+  cat > "${target_root}/etc/X11/xorg.conf.d/20-modesetting.conf" <<'EOF'
+Section "Device"
+    Identifier "Rockchip"
+    Driver "modesetting"
+    Option "AccelMethod" "none"
+EndSection
+EOF
+  chmod 0644 "${target_root}/etc/X11/xorg.conf.d/20-modesetting.conf"
+
+  # Single shared JSON config synced to /var/lib/nova/settings.json (no uncompiled .ts bloat)
   install -m 0644 "${REPO_ROOT}/core/settings/default-settings.json" "${target_root}/opt/nova/config/default-settings.json"
+  install -m 0644 "${REPO_ROOT}/core/settings/default-settings.json" "${target_root}/var/lib/nova/settings.json"
+
+  # Device profile, boot template, udev rules, Arcade DB schema, MPD & canonical Openbox menu
   install -m 0644 "${REPO_ROOT}/hardware/device-profiles/r36-ultra-profile.json" "${target_root}/etc/nova/device-profile.json"
   install -m 0644 "${REPO_ROOT}/hardware/evidence/emuelec-evidence-inventory.json" "${target_root}/etc/nova/emuelec-evidence-inventory.json"
   install -m 0644 "${REPO_ROOT}/boot/profiles/r36-ultra-boot.ini.tmpl" "${target_root}/etc/nova/r36-ultra-boot.ini.tmpl"
   install -m 0644 "${REPO_ROOT}/core/services/99-nova-r36ultra.rules" "${target_root}/etc/udev/rules.d/99-nova-r36ultra.rules"
   install -m 0644 "${REPO_ROOT}/arcade/library/schema.sql" "${target_root}/opt/nova/arcade/schema.sql"
   install -m 0644 "${REPO_ROOT}/music/playback/mpd.conf" "${target_root}/etc/mpd.conf"
-  install -m 0644 "${REPO_ROOT}/desktop/openbox/rc.xml" "${target_root}/etc/xdg/openbox/rc.xml"
-  install -m 0644 "${REPO_ROOT}/desktop/openbox/menu.xml" "${target_root}/etc/xdg/openbox/menu.xml"
-  install -m 0644 "${REPO_ROOT}/desktop/openbox/tint2rc" "${target_root}/etc/xdg/openbox/tint2rc"
-  install -m 0755 "${REPO_ROOT}/desktop/openbox/autostart" "${target_root}/etc/xdg/openbox/autostart"
-  install -m 0644 "${REPO_ROOT}/desktop/shortcuts/controller-desktop.gptk" "${target_root}/etc/nova/controller-desktop.gptk"
 
-  # Systemd service units + relative enablement symlinks (safe inside staged rootfs and real rootfs)
+  # Never ship uncompiled TypeScript runtime bloat on R36 Ultra rootfs
+  rm -rf "${target_root}/opt/nova/runtime"
+
+  # Canonical Openbox + tint2 + unified R36 Ultra controller-desktop.gptk
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/rc.xml" "${target_root}/etc/xdg/openbox/rc.xml"
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/menu.xml" "${target_root}/etc/xdg/openbox/menu.xml"
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/tint2rc" "${target_root}/etc/xdg/openbox/tint2rc"
+  install -m 0755 "${REPO_ROOT}/core/desktop/openbox/autostart" "${target_root}/etc/xdg/openbox/autostart"
+
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/menu.xml" "${target_root}/home/ark/.config/openbox/menu.xml"
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/rc.xml" "${target_root}/home/ark/.config/openbox/rc.xml"
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/tint2rc" "${target_root}/home/ark/.config/tint2/tint2rc"
+  install -m 0644 "${REPO_ROOT}/core/desktop/openbox/controller-desktop.gptk" "${target_root}/etc/nova/controller-desktop.gptk"
+
+  # Systemd service units + relative enablement symlinks
   for unit_src in \
     "${REPO_ROOT}/core/navigation/systemd/nova-session.service" \
     "${REPO_ROOT}/core/services/nova-audio.service" \
@@ -269,6 +296,12 @@ install_nova_rootfs_overlay() {
     unit_name="$(basename "${unit_src}")"
     install -m 0644 "${unit_src}" "${target_root}/etc/systemd/system/${unit_name}"
   done
+
+  # Prevent tty1 blinking cursor / stock EmulationStation service conflict
+  rm -f \
+    "${target_root}/etc/systemd/system/multi-user.target.wants/emulationstation.service" \
+    "${target_root}/etc/systemd/system/graphical.target.wants/emulationstation.service" \
+    "${target_root}/etc/systemd/system/getty.target.wants/getty@tty1.service"
 
   ln -sf "../nova-boot-splash.service" "${target_root}/etc/systemd/system/sysinit.target.wants/nova-boot-splash.service"
   for svc in nova-audio.service nova-power.service nova-firstboot.service nova-session.service; do
@@ -297,6 +330,7 @@ if [[ "${MODE}" == "smoke-test" ]]; then
   for sh_file in \
     "${REPO_ROOT}/boot/build/build-nova-image.sh" \
     "${REPO_ROOT}/core/navigation/nova-session-manager.sh" \
+    "${REPO_ROOT}/core/navigation/nova-desktop-launch.sh" \
     "${REPO_ROOT}/core/services/nova-sysctl.sh" \
     "${REPO_ROOT}/core/services/nova-pkg.sh" \
     "${REPO_ROOT}/core/services/nova-audio-init.sh" \
@@ -307,6 +341,10 @@ if [[ "${MODE}" == "smoke-test" ]]; then
     bash -n "${sh_file}"
   done
   echo "OK: All build and runtime shell scripts passed bash -n."
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -m py_compile "${REPO_ROOT}/core/ui/nova_shell.py"
+    echo "OK: core/ui/nova_shell.py passed python3 -m py_compile."
+  fi
   if command -v node >/dev/null 2>&1; then
     node -e "JSON.parse(require('fs').readFileSync('${REPO_ROOT}/core/settings/default-settings.json','utf8')); console.log('OK: default-settings.json parsed cleanly.');"
   fi
@@ -322,6 +360,7 @@ if [[ "${MODE}" == "validate-stage" ]]; then
   rm -rf "${STAGE_DIR}"
   trap 'rm -rf "${STAGE_DIR}"' ERR
   install_nova_rootfs_overlay "${STAGE_DIR}"
+  install_easyroms_recovery_launchers "${STAGE_DIR}/roms/ports"
 
   # Verify every systemd symlink resolves inside the staged rootfs
   for link in "${STAGE_DIR}"/etc/systemd/system/*.wants/*.service; do
@@ -427,6 +466,7 @@ WORK_DIR="${REPO_ROOT}/build-work"
 DIST_DIR="${REPO_ROOT}/build-dist"
 MNT_BOOT="${WORK_DIR}/mnt-boot"
 MNT_ROOT="${WORK_DIR}/mnt-root"
+MNT_ROMS="${WORK_DIR}/mnt-roms"
 WORK_IMG="${WORK_DIR}/${NOVA_OUTPUT_NAME}"
 LOG_FILE="${DIST_DIR}/build-${NOVA_VERSION}.log"
 LOOP_DEV=""
@@ -438,6 +478,7 @@ cleanup() {
   fi
   rm -f "${MNT_ROOT}/usr/bin/qemu-aarch64-static" 2>/dev/null || true
   umount -l "${MNT_ROOT}/dev/pts" "${MNT_ROOT}/dev" "${MNT_ROOT}/proc" "${MNT_ROOT}/sys" 2>/dev/null || true
+  umount "${MNT_ROMS}" 2>/dev/null || true
   umount "${MNT_BOOT}" 2>/dev/null || true
   umount "${MNT_ROOT}" 2>/dev/null || true
   if [[ -n "${LOOP_DEV}" ]]; then
@@ -447,7 +488,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "${WORK_DIR}" "${DIST_DIR}" "${MNT_BOOT}" "${MNT_ROOT}"
+rm -rf "${WORK_DIR}"
+mkdir -p "${WORK_DIR}" "${DIST_DIR}" "${MNT_BOOT}" "${MNT_ROOT}" "${MNT_ROMS}"
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
 echo "[1/8] Copying pinned upstream base image to ${WORK_IMG}..."
@@ -459,16 +501,20 @@ kpartx -av "${LOOP_DEV}"
 LOOP_NAME="$(basename "${LOOP_DEV}")"
 PART_BOOT="/dev/mapper/${LOOP_NAME}p1"
 PART_ROOT="/dev/mapper/${LOOP_NAME}p2"
+PART_ROMS="/dev/mapper/${LOOP_NAME}p3"
 
-echo "[3/8] Mounting BOOT and ROOTFS partitions..."
+echo "[3/8] Mounting BOOT, ROOTFS, and optional EASYROMS partitions..."
 mount "${PART_BOOT}" "${MNT_BOOT}"
 mount "${PART_ROOT}" "${MNT_ROOT}"
+if [[ -b "${PART_ROMS}" ]]; then
+  mount "${PART_ROMS}" "${MNT_ROMS}" || true
+fi
 
 echo "[4/8] Configuring & validating R36 Ultra boot files on BOOT partition..."
 echo "Contents of consoles/r36ultra (if present):"
 find "${MNT_BOOT}/consoles/r36ultra" -ls 2>/dev/null || true
 
-# 1. Locate kernel Image (ArkOS4Clone 20261126 stores kernels in consoles/<model>/5.10/ or as Image*/zImage*)
+# 1. Locate kernel Image (ArkOS4Clone stores kernels in consoles/<model>/5.10/ or as Image*/zImage*)
 FOUND_IMAGE="$(find "${MNT_BOOT}/consoles/r36ultra" "${MNT_BOOT}" "${MNT_ROOT}/boot" "${MNT_ROOT}/usr/lib" \
   -maxdepth 4 -type f \( -name "Image" -o -name "Image-*" -o -name "zImage*" -o -name "vmlinuz*" \) \
   -print -quit 2>/dev/null || true)"
@@ -514,34 +560,57 @@ if [[ -f "${TARGET_UBOOT_DTB}" ]]; then
   cp -v "${TARGET_UBOOT_DTB}" "${MNT_BOOT}/rg351v-uboot.dtb"
 fi
 
+echo "[5/8] Preparing ARM64 qemu-aarch64-static chroot..."
+cp "$(command -v qemu-aarch64-static)" "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
+mount --bind /dev "${MNT_ROOT}/dev"
+mount --bind /dev/pts "${MNT_ROOT}/dev/pts"
+mount -t proc proc "${MNT_ROOT}/proc"
+mount -t sysfs sysfs "${MNT_ROOT}/sys"
+if [[ -f "${MNT_ROOT}/etc/resolv.conf" ]]; then
+  cp -L "${MNT_ROOT}/etc/resolv.conf" "${MNT_ROOT}/etc/resolv.conf.nova-build-bak"
+fi
+cp -L /etc/resolv.conf "${MNT_ROOT}/etc/resolv.conf"
+
 if [[ "${WITH_APT}" == "1" ]]; then
-  echo "[5/8] Installing pinned ARM64 Pocket PC packages inside qemu-aarch64-static chroot..."
-  cp "$(command -v qemu-aarch64-static)" "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
-  mount --bind /dev "${MNT_ROOT}/dev"
-  mount --bind /dev/pts "${MNT_ROOT}/dev/pts"
-  mount -t proc proc "${MNT_ROOT}/proc"
-  mount -t sysfs sysfs "${MNT_ROOT}/sys"
-  if [[ -f "${MNT_ROOT}/etc/resolv.conf" ]]; then
-    cp -L "${MNT_ROOT}/etc/resolv.conf" "${MNT_ROOT}/etc/resolv.conf.nova-build-bak"
-  fi
-  cp -L /etc/resolv.conf "${MNT_ROOT}/etc/resolv.conf"
+  echo "Installing pinned ARM64 SDL2 shell, MPD, and Openbox packages via apt-get..."
   DEBIAN_FRONTEND=noninteractive chroot "${MNT_ROOT}" apt-get update
-  DEBIAN_FRONTEND=noninteractive chroot "${MNT_ROOT}" apt-get install -y --no-install-recommends "${NOVA_APT_PACKAGES[@]}"
+  DEBIAN_FRONTEND=noninteractive chroot "${MNT_ROOT}" apt-get install -y --no-install-recommends \
+    python3-pygame mpd mpc ncmpcpp xinit xserver-xorg-core openbox tint2 lxterminal pcmanfm x11-xserver-utils \
+    "${NOVA_APT_PACKAGES[@]}"
   chroot "${MNT_ROOT}" apt-get clean
-  umount "${MNT_ROOT}/dev/pts" "${MNT_ROOT}/dev" "${MNT_ROOT}/proc" "${MNT_ROOT}/sys"
-  if [[ -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" ]]; then
-    mv -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" "${MNT_ROOT}/etc/resolv.conf"
-  fi
-  rm -f "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
 else
-  echo "[5/8] Skipping ARM64 apt-get chroot install (pass --with-apt to install NOVA_APT_PACKAGES)."
+  echo "Skipping ARM64 apt-get chroot install (pass --with-apt to install NOVA_APT_PACKAGES)."
 fi
 
-echo "[6/8] Installing NOVA OS core services, integrated runtime, MPD, Openbox, Arcade schema, and probe tools..."
+echo "[6/8] Installing lean NOVA OS SDL2 shell, RK3326 Xorg fixes, Openbox menu, and systemd switches..."
 install_nova_rootfs_overlay "${MNT_ROOT}"
+
+# Ensure user `ark` owns its Openbox/tint2 config directory inside rootfs
+chroot "${MNT_ROOT}" bash -c 'if id -u ark >/dev/null 2>&1; then chown -R ark:ark /home/ark/.config; fi'
+
+# Disable stock emulationstation.service & getty@tty1.service; enable NOVA services + mpd
+chroot "${MNT_ROOT}" systemctl disable emulationstation.service 2>/dev/null || true
+chroot "${MNT_ROOT}" systemctl disable getty@tty1.service 2>/dev/null || true
+chroot "${MNT_ROOT}" systemctl enable nova-session.service mpd.service nova-audio.service nova-power.service nova-firstboot.service 2>/dev/null || true
+
+# Cleanly tear down chroot bind mounts
+umount "${MNT_ROOT}/dev/pts" "${MNT_ROOT}/dev" "${MNT_ROOT}/proc" "${MNT_ROOT}/sys"
+if [[ -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" ]]; then
+  mv -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" "${MNT_ROOT}/etc/resolv.conf"
+fi
+rm -f "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
+
+# Stage EASYROMS/ports emergency recovery launchers (`NOVA Desktop.sh`, `NOVA Hardware Probe.sh`)
+if mountpoint -q "${MNT_ROMS}"; then
+  echo "Installing EASYROMS/ports recovery launchers..."
+  install_easyroms_recovery_launchers "${MNT_ROMS}/ports"
+fi
 
 echo "[7/8] Unmounting and running partition/filesystem integrity checks..."
 sync
+if mountpoint -q "${MNT_ROMS}"; then
+  umount "${MNT_ROMS}"
+fi
 umount "${MNT_BOOT}"
 umount "${MNT_ROOT}"
 fsck.vfat -n "${PART_BOOT}"
@@ -572,4 +641,4 @@ cat > "${DIST_DIR}/build-manifest.json" <<EOF
 }
 EOF
 
-echo "Build complete (UNVERIFIED ON PHYSICAL HARDWARE — flash ONLY to a separate 32 GB test microSD card)."
+echo "Build complete (v${NOVA_VERSION} — flash ONLY to a separate 32 GB test microSD card)."

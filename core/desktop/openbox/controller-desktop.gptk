@@ -1,0 +1,33 @@
+# NOVA OS v1.0.0 — Canonical R36 Ultra Controller-to-Desktop Profile (gptokeyb)
+# Matches core/navigation/nova-desktop-launch.sh 1:1 (zero drift):
+#   Left Stick   -> Mouse pointer (mouse_scale=512, mouse_delay=16)
+#   A            -> Left Click (mouse_left)
+#   B            -> Right Click (mouse_right — opens NOVA Openbox menu)
+#   X            -> Enter
+#   Y            -> Backspace
+#   L2 / R2      -> Mouse scroll wheel down / up
+#   Select+Start -> Clean exit back to NOVA Shell
+
+back = esc
+start = enter
+a = mouse_left
+b = mouse_right
+x = enter
+y = backspace
+l1 = leftctrl
+r1 = tab
+l2 = mouse_wheel_down
+r2 = mouse_wheel_up
+up = up
+down = down
+left = left
+right = right
+left_analog_up = mouse_movement_up
+left_analog_down = mouse_movement_down
+left_analog_left = mouse_movement_left
+left_analog_right = mouse_movement_right
+mouse_scale = 512
+mouse_delay = 16
+deadzone_triggers = 3000
+deadzone_mode = axial
+deadzone = 2000

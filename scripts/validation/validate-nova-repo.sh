@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NOVA OS — Complete Repository QA & Integration Validation Runner (Phase 9)
+# NOVA OS v1.0.0 — Complete Repository QA & Integration Validation Runner
 # Executes every test that can genuinely run on the current Linux host without
 # fabricating ARM64 hardware results.
 
@@ -10,36 +10,29 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
 echo "================================================================"
-echo "NOVA OS Automated QA & Integration Validation Suite"
+echo "NOVA OS v1.0.0 Automated QA & Integration Validation Suite"
 echo "================================================================"
 
 echo ""
-echo "[1/7] Checking Bash syntax across all OS, probe, build, and desktop scripts..."
-SHELL_SCRIPTS=(
-  "hardware/probes/nova-r36ultra-probe.sh"
-  "boot/build/build-nova-image.sh"
-  "core/navigation/nova-session-manager.sh"
-  "core/navigation/nova-desktop-launch.sh"
-  "core/services/nova-sysctl.sh"
-  "core/services/nova-pkg.sh"
-  "core/services/nova-audio-init.sh"
-  "core/services/nova-power-monitor.sh"
-  "core/services/nova-boot-splash.sh"
-  "desktop/openbox/autostart"
-  "scripts/build/flash-nova-sd.sh"
-  "scripts/validation/validate-nova-repo.sh"
-)
-for script in "${SHELL_SCRIPTS[@]}"; do
+echo "[1/7] Checking Bash syntax across ALL .sh scripts in repository + Python syntax & headless runtime smoke test..."
+SHELL_COUNT=0
+while IFS= read -r -d '' script; do
   bash -n "${script}"
-done
-echo "OK: All ${#SHELL_SCRIPTS[@]} shell scripts passed bash -n."
+  SHELL_COUNT=$((SHELL_COUNT + 1))
+done < <(find . -path './node_modules' -prune -o -path './dist' -prune -o -path './build-work' -prune -o -path './build-dist' -prune -o -path './.git' -prune -o -type f -name '*.sh' -print0)
+bash -n core/desktop/openbox/autostart
+SHELL_COUNT=$((SHELL_COUNT + 1))
+echo "OK: All ${SHELL_COUNT} shell scripts passed bash -n."
+
 if command -v python3 >/dev/null 2>&1; then
-  python3 -m py_compile core/ui/nova_shell.py
+  PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile core/ui/nova_shell.py scripts/validation/test-nova-shell-runtime.py
   echo "OK: core/ui/nova_shell.py passed python3 -m py_compile."
+  PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/test-nova-shell-runtime.py
 fi
 
 echo ""
-echo "[2/7] Running Phase 3 build pipeline smoke-test & unprivileged rootfs staging..."
+echo "[2/7] Running build pipeline smoke-test & fresh unprivileged lean rootfs staging..."
+rm -rf "${REPO_ROOT}/build-work"
 bash boot/build/build-nova-image.sh --smoke-test
 bash boot/build/build-nova-image.sh --validate-stage
 
@@ -50,7 +43,8 @@ trap 'rm -rf "${TMP_TEST_DIR}"' EXIT
 
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh arcade >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
-NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh arcade-foreground >/dev/null
+ARCADE_FG_OUT="$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh arcade-foreground)"
+echo "${ARCADE_FG_OUT}" | grep -q "mpc pause"
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh desktop >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "desktop" ]]
@@ -59,12 +53,13 @@ NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-se
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "music" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh settings >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "settings" ]]
-NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh gameplay-enter >/dev/null
+GAMEPLAY_OUT="$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh gameplay-enter)"
+echo "${GAMEPLAY_OUT}" | grep -q "mpc pause"
 [[ -f "${TMP_TEST_DIR}/run/pause_scraper" && -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh recover >/dev/null
 [[ ! -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
-echo "OK: nova-session-manager.sh transitions (arcade-foreground/arcade/music/desktop/settings), desktop dry-run, and crash recovery verified."
+echo "OK: nova-session-manager.sh transitions, MPD/librespot audio handoff, desktop launcher dry-run, and crash recovery verified."
 
 mkdir -p "${TMP_TEST_DIR}/sysfs/battery"
 echo "Battery" > "${TMP_TEST_DIR}/sysfs/battery/type"
@@ -81,17 +76,22 @@ set -e
 echo "OK: nova-power-monitor.sh low-battery warning (rc=1) and critical guard (rc=2) verified."
 
 echo ""
-echo "[4/7] Validating Openbox XML syntax, JSON configs, and nova-ctl CLI..."
+echo "[4/7] Validating canonical Openbox XML, shared JSON configs, zero duplicate paths, and nova-ctl CLI..."
 node -e "
 const fs = require('fs');
 JSON.parse(fs.readFileSync('core/settings/default-settings.json', 'utf8'));
-for (const xmlPath of ['desktop/openbox/rc.xml', 'desktop/openbox/menu.xml', 'core/desktop/openbox/menu.xml']) {
+for (const xmlPath of ['core/desktop/openbox/rc.xml', 'core/desktop/openbox/menu.xml']) {
   const xml = fs.readFileSync(xmlPath, 'utf8');
   if (!xml.startsWith('<?xml') || !xml.includes('</openbox_')) {
     throw new Error('Malformed Openbox XML: ' + xmlPath);
   }
 }
-console.log('OK: JSON and Openbox XML structure validated.');
+for (const forbiddenDup of ['boot/build-nova-image.sh', 'boot/nova-build.conf', 'boot/buildPipeline.test.ts', 'desktop']) {
+  if (fs.existsSync(forbiddenDup)) {
+    throw new Error('Legacy duplicate path must not exist: ' + forbiddenDup);
+  }
+}
+console.log('OK: JSON, canonical Openbox XML, and single-source-of-truth hygiene validated.');
 "
 NOVA_SETTINGS_PATH="${TMP_TEST_DIR}/settings.json" NOVA_STATE_DIR="${TMP_TEST_DIR}/ctl-run" NOVA_DRY_RUN=1 \
   npx --yes tsx core/runtime/nova-ctl.ts status >/dev/null

@@ -81,11 +81,20 @@ export function NovaSettingsView({
 }: NovaSettingsViewProps) {
   const [subTab, setSubTab] = useState<SettingsSubTab>('themes');
   const [powerNotice, setPowerNotice] = useState<string | null>(null);
+  const [testedControls, setTestedControls] = useState<string[]>([]);
+  const [activeControl, setActiveControl] = useState<string | null>(null);
+  const [inputMapSaved, setInputMapSaved] = useState(false);
   const browserGpu = useMemo(() => detectBrowserRenderer(), []);
 
   const tokens = effectiveTheme.theme.tokens;
   const previewDef = getThemeById(previewThemeId);
   const hasPendingTheme = previewThemeId !== appliedThemeId;
+
+  const handleControlTap = (btn: string) => {
+    setActiveControl(btn);
+    setTestedControls((prev) => (prev.includes(btn) ? prev : [...prev, btn]));
+    window.setTimeout(() => setActiveControl((c) => (c === btn ? null : c)), 220);
+  };
 
   return (
     <div
@@ -554,6 +563,94 @@ export function NovaSettingsView({
                 {powerNotice}
               </p>
             )}
+          </div>
+
+          <div
+            className="p-3 space-y-2 text-[11px]"
+            style={{
+              backgroundColor: tokens.surfaceBg,
+              border: `${tokens.borderWidthPx}px solid ${tokens.borderColor}`,
+              borderRadius: `${tokens.cardRadiusPx}px`,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ShieldAlert className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                Test Controls &amp; R36 Ultra Mapping
+              </div>
+              <span className="font-mono text-[10px]" style={{ color: tokens.accentHex }}>
+                {testedControls.length}/15 verified
+              </span>
+            </div>
+            <p className="text-[10px]" style={{ color: tokens.textSecondary }}>
+              Click any R36 Ultra button to verify SDL2 / raw evdev response and persist{' '}
+              <span className="font-mono">/var/lib/nova/input_map.json</span>.
+            </p>
+            <div className="grid grid-cols-5 gap-1.5">
+              {[
+                'L1',
+                'L2',
+                'FN',
+                'R2',
+                'R1',
+                'UP',
+                'LEFT',
+                'RIGHT',
+                'DOWN',
+                'A',
+                'B',
+                'X',
+                'Y',
+                'SELECT',
+                'START',
+              ].map((btn) => {
+                const isActive = activeControl === btn;
+                const isTested = testedControls.includes(btn);
+                return (
+                  <button
+                    key={btn}
+                    type="button"
+                    onClick={() => handleControlTap(btn)}
+                    className="py-1.5 px-1 font-mono text-[9px] font-bold transition-colors"
+                    style={{
+                      borderRadius: `${tokens.buttonRadiusPx}px`,
+                      backgroundColor: isActive
+                        ? tokens.accentHex
+                        : isTested
+                        ? `${tokens.accentHex}22`
+                        : tokens.surfaceMutedBg,
+                      color: isActive
+                        ? tokens.accentTextHex
+                        : isTested
+                        ? tokens.accentHex
+                        : tokens.textSecondary,
+                      border: `1px solid ${isActive || isTested ? tokens.accentHex : tokens.borderColor}`,
+                    }}
+                  >
+                    {btn}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setInputMapSaved(true)}
+                className="px-2.5 py-1 font-mono text-[10px] font-semibold"
+                style={{
+                  borderRadius: `${tokens.buttonRadiusPx}px`,
+                  backgroundColor: tokens.accentHex,
+                  color: tokens.accentTextHex,
+                }}
+              >
+                Save input_map.json
+              </button>
+              <span className="font-mono text-[9px]" style={{ color: tokens.textMuted }}>
+                {inputMapSaved
+                  ? 'Saved /var/lib/nova/input_map.json'
+                  : 'L1/R1 Mode · L2/R2 Vol · SELECT+START Home'}
+              </span>
+            </div>
           </div>
 
           <div
