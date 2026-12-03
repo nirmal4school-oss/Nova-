@@ -131,20 +131,28 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
   assert.ok(manifest.stagedFiles >= 35);
   assert.equal(manifest.stagedSymlinks, 5);
 
-  // Verify systemd unit boot ordering and ExecStart binaries exist in staged rootfs
+  // Verify systemd unit boot ordering, tty1 ownership, and ExecStart binaries exist in staged rootfs
   const stageRoot = path.join(REPO_ROOT, 'build-work/stage-rootfs');
   const sessionUnit = await readFile(
     path.join(stageRoot, 'etc/systemd/system/nova-session.service'),
     'utf8'
   );
+  assert.match(sessionUnit, /Type=simple/);
+  assert.match(sessionUnit, /User=root/);
+  assert.match(sessionUnit, /TTYPath=\/dev\/tty1/);
+  assert.match(sessionUnit, /StandardInput=tty/);
+  assert.match(sessionUnit, /Conflicts=getty@tty1\.service emulationstation\.service/);
+  assert.match(sessionUnit, /ExecStart=\/usr\/bin\/python3 \/opt\/nova\/ui\/nova_shell\.py/);
+  assert.match(sessionUnit, /ExecStopPost=\/opt\/nova\/bin\/nova-session-manager\.sh shutdown/);
   assert.match(sessionUnit, /After=.*nova-audio\.service/);
   assert.match(sessionUnit, /After=.*nova-boot-splash\.service/);
-  assert.match(sessionUnit, /ExecStop=\/opt\/nova\/bin\/nova-session-manager\.sh shutdown/);
   assert.doesNotMatch(sessionUnit, /ExecStop=.*gameplay-enter/);
 
-  // Verify every ExecStart script under /opt/nova/bin exists and is executable inside staged rootfs
+  // Verify every ExecStart script and native Python shell exists and is executable inside staged rootfs
   const expectedBins = [
+    'opt/nova/ui/nova_shell.py',
     'opt/nova/bin/nova-session-manager.sh',
+    'opt/nova/bin/nova-desktop-launch.sh',
     'opt/nova/bin/nova-sysctl.sh',
     'opt/nova/bin/nova-pkg.sh',
     'opt/nova/bin/nova-audio-init.sh',
@@ -152,12 +160,30 @@ test('build-nova-image.sh --validate-stage stages complete rootfs overlay and ve
     'opt/nova/bin/nova-boot-splash.sh',
     'opt/nova/bin/nova-r36ultra-probe.sh',
     'opt/nova/runtime/core/runtime/nova-ctl.ts',
+    'roms/ports/NOVA Desktop.sh',
+    'roms/ports/NOVA Hardware Probe.sh',
   ];
   for (const rel of expectedBins) {
     const info = await stat(path.join(stageRoot, rel));
     assert.ok(info.isFile(), `Expected staged file: ${rel}`);
     assert.ok((info.mode & 0o111) !== 0, `Expected executable mode on: ${rel}`);
   }
+
+  // Verify RK3326 hardware-verified Xorg configs & custom Openbox menu for user ark
+  const xwrapper = await readFile(path.join(stageRoot, 'etc/X11/Xwrapper.config'), 'utf8');
+  assert.match(xwrapper, /allowed_users=anybody/);
+  assert.match(xwrapper, /needs_root_rights=yes/);
+  const modesetting = await readFile(
+    path.join(stageRoot, 'etc/X11/xorg.conf.d/20-modesetting.conf'),
+    'utf8'
+  );
+  assert.match(modesetting, /Driver "modesetting"/);
+  assert.match(modesetting, /Option "AccelMethod" "none"/);
+
+  const arkMenu = await readFile(path.join(stageRoot, 'home/ark/.config/openbox/menu.xml'), 'utf8');
+  assert.match(arkMenu, /lxterminal -e ncmpcpp/);
+  assert.match(arkMenu, /pcmanfm/);
+  assert.match(arkMenu, /Return to Arcade\/NOVA Shell/);
 
   // Verify least-privilege udev rules, themeEngine, boot profile, evidence inventory & device profile JSON are staged cleanly
   const udevInfo = await stat(path.join(stageRoot, 'etc/udev/rules.d/99-nova-r36ultra.rules'));

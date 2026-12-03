@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NOVA OS — Custom Openbox Root Menu (R36 Ultra · 720x720) -->
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="NOVA OS Desktop">
+    <item label="Terminal">
+      <action name="Execute">
+        <command>lxterminal</command>
+      </action>
+    </item>
+    <item label="File Manager">
+      <action name="Execute">
+        <command>pcmanfm /roms</command>
+      </action>
+    </item>
+    <item label="NOVA Music">
+      <action name="Execute">
+        <command>lxterminal -e ncmpcpp</command>
+      </action>
+    </item>
+    <item label="Hardware Probe">
+      <action name="Execute">
+        <command>lxterminal -e bash -c '/opt/nova/bin/nova-r36ultra-probe.sh; echo ""; read -n 1 -r -p "Press any key to close..."'</command>
+      </action>
+    </item>
+    <separator/>
+    <item label="Return to Arcade/NOVA Shell">
+      <action name="Exit">
+        <prompt>no</prompt>
+      </action>
+    </item>
+    <separator/>
+    <item label="Reboot">
+      <action name="Execute">
+        <command>bash -c 'sync && sudo systemctl reboot'</command>
+      </action>
+    </item>
+    <item label="Shutdown">
+      <action name="Execute">
+        <command>bash -c 'sync && sudo systemctl poweroff'</command>
+      </action>
+    </item>
+  </menu>
+</openbox_menu>
