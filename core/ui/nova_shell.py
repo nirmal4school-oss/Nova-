@@ -1071,37 +1071,141 @@ def probe_drm_device_indices() -> List[int]:
     return indices
 
 
+def is_pygame2() -> bool:
+    """Return True on Pygame 2.x (SDL2) and False on Pygame 1.9.x (SDL 1.2, e.g. Ubuntu Eoan)."""
+    ver = getattr(pygame, "vernum", None)
+    if isinstance(ver, tuple) and len(ver) >= 1:
+        try:
+            return int(ver[0]) >= 2
+        except (TypeError, ValueError):
+            pass
+    ver_str = str(getattr(pygame, "__version__", "1.9.4"))
+    return ver_str.startswith("2.") or ver_str.startswith("3.")
+
+
+def draw_rounded_rect(
+    surface: pygame.Surface,
+    color: Tuple[int, ...],
+    rect: Any,
+    radius: int = 0,
+    width: int = 0,
+) -> None:
+    """
+    Pygame 1.9.4 (SDL 1.2) + Pygame 2.x (SDL2) compatible rounded rectangle primitive.
+    Strictly uses positional arguments on pygame.draw.* so it never raises TypeError
+    on python3-pygame 1.9.4.post1+dfsg-3 (Ubuntu 19.10 ARM64).
+    """
+    r = rect if isinstance(rect, pygame.Rect) else pygame.Rect(rect)
+    if r.width <= 0 or r.height <= 0:
+        return
+    rad = max(0, min(int(radius), r.width // 2, r.height // 2))
+    w = max(0, int(width))
+
+    if rad <= 1:
+        pygame.draw.rect(surface, color, r, w)
+        return
+
+    if w == 0:
+        # Filled rounded rectangle: two overlapping inner rects + four corner circles
+        inner_h = r.height - rad * 2
+        inner_w = r.width - rad * 2
+        if inner_h > 0:
+            pygame.draw.rect(surface, color, pygame.Rect(r.left, r.top + rad, r.width, inner_h), 0)
+        if inner_w > 0:
+            pygame.draw.rect(surface, color, pygame.Rect(r.left + rad, r.top, inner_w, r.height), 0)
+        cx_l = r.left + rad
+        cx_r = r.right - rad - 1
+        cy_t = r.top + rad
+        cy_b = r.bottom - rad - 1
+        pygame.draw.circle(surface, color, (cx_l, cy_t), rad, 0)
+        pygame.draw.circle(surface, color, (cx_r, cy_t), rad, 0)
+        pygame.draw.circle(surface, color, (cx_l, cy_b), rad, 0)
+        pygame.draw.circle(surface, color, (cx_r, cy_b), rad, 0)
+        return
+
+    # Outlined rounded rectangle: 4 straight segments + 4 quarter-circle arcs (positional args only)
+    d = rad * 2
+    pygame.draw.line(surface, color, (r.left + rad, r.top), (r.right - rad - 1, r.top), w)
+    pygame.draw.line(surface, color, (r.left + rad, r.bottom - 1), (r.right - rad - 1, r.bottom - 1), w)
+    pygame.draw.line(surface, color, (r.left, r.top + rad), (r.left, r.bottom - rad - 1), w)
+    pygame.draw.line(surface, color, (r.right - 1, r.top + rad), (r.right - 1, r.bottom - rad - 1), w)
+
+    pygame.draw.arc(surface, color, pygame.Rect(r.left, r.top, d, d), math.pi * 0.5, math.pi, w)
+    pygame.draw.arc(surface, color, pygame.Rect(r.right - d, r.top, d, d), 0.0, math.pi * 0.5, w)
+    pygame.draw.arc(surface, color, pygame.Rect(r.left, r.bottom - d, d, d), math.pi, math.pi * 1.5, w)
+    pygame.draw.arc(surface, color, pygame.Rect(r.right - d, r.bottom - d, d, d), math.pi * 1.5, math.pi * 2.0, w)
+
+
+def get_video_driver_candidates(
+    pygame2: Optional[bool] = None,
+    explicit_driver: Optional[str] = None,
+    has_display_env: Optional[bool] = None,
+    allow_dummy: bool = False,
+    drm_nodes: Optional[List[int]] = None,
+) -> List[Tuple[str, Optional[int]]]:
+    """
+    Build ordered SDL video driver probe list:
+      - Headless CI: dummy/offscreen directly when explicitly set with allow_dummy
+      - Pygame 1.9.4 (SDL 1.2): fbcon (SDL_FBDEV=/dev/fb0) -> directfb -> x11
+      - Pygame 2.x (SDL2): kmsdrm (/dev/dri/card0, card1) -> fbcon -> x11
+    """
+    use_pg2 = is_pygame2() if pygame2 is None else pygame2
+    exp = os.environ.get("SDL_VIDEODRIVER") if explicit_driver is None else explicit_driver
+    has_x11 = bool(os.environ.get("DISPLAY")) if has_display_env is None else has_display_env
+
+    candidates: List[Tuple[str, Optional[int]]] = []
+    if exp in ("dummy", "offscreen") and allow_dummy:
+        candidates.append((exp, None))
+        return candidates
+
+    if exp and exp not in ("dummy", "offscreen"):
+        candidates.append((exp, None))
+
+    if use_pg2:
+        nodes = probe_drm_device_indices() if drm_nodes is None else drm_nodes
+        for drm_idx in nodes:
+            candidates.append(("kmsdrm", drm_idx))
+        if not nodes:
+            candidates.append(("kmsdrm", 0))
+        candidates.append(("fbcon", None))
+    else:
+        # SDL 1.2 (python3-pygame 1.9.4 on Ubuntu Eoan ARM64)
+        candidates.append(("fbcon", None))
+        candidates.append(("directfb", None))
+
+    if has_x11:
+        candidates.append(("x11", None))
+    if allow_dummy:
+        candidates.append(("dummy", None))
+
+    # Deduplicate preserving order
+    seen: Set[Tuple[str, Optional[int]]] = set()
+    ordered: List[Tuple[str, Optional[int]]] = []
+    for item in candidates:
+        if item not in seen:
+            seen.add(item)
+            ordered.append(item)
+    return ordered
+
+
 def init_bulletproof_display() -> Tuple[pygame.Surface, str]:
     """
-    Probe DRM nodes (/dev/dri/card0, /dev/dri/card1) -> kmsdrm -> fbcon -> x11.
+    Probe display drivers cleanly for BOTH SDL 1.2 (Pygame 1.9.4) and SDL2 (Pygame 2.x):
+      - Pygame 1.9.4 (SDL 1.2): fbcon (SDL_FBDEV=/dev/fb0) -> directfb -> x11
+      - Pygame 2.x (SDL2): kmsdrm (/dev/dri/card0, card1) -> fbcon -> x11
     Never silently runs on 'offscreen' or 'dummy' on real hardware unless explicitly opted in.
     """
     os.environ.setdefault("SDL_VIDEO_ALLOW_SCREENSAVER", "0")
+    use_pg2 = is_pygame2()
+    if not use_pg2:
+        os.environ.setdefault("SDL_FBDEV", "/dev/fb0")
+        os.environ.setdefault("SDL_NOMOUSE", "1")
+
     allow_dummy = os.environ.get("NOVA_ALLOW_DUMMY") == "1" or os.environ.get("SDL_VIDEODRIVER") in (
         "dummy",
         "offscreen",
     )
-
-    candidates: List[Tuple[str, Optional[int]]] = []
-    explicit_driver = os.environ.get("SDL_VIDEODRIVER")
-    if explicit_driver in ("dummy", "offscreen") and allow_dummy:
-        # Headless CI / smoke-test mode: honor dummy/offscreen directly without probing missing hardware DRM nodes
-        candidates.append((explicit_driver, None))
-    else:
-        if explicit_driver and explicit_driver not in ("dummy", "offscreen"):
-            candidates.append((explicit_driver, None))
-
-        drm_nodes = probe_drm_device_indices()
-        for drm_idx in drm_nodes:
-            candidates.append(("kmsdrm", drm_idx))
-        if not drm_nodes:
-            candidates.append(("kmsdrm", 0))
-
-        candidates.append(("fbcon", None))
-        if os.environ.get("DISPLAY"):
-            candidates.append(("x11", None))
-        if allow_dummy:
-            candidates.append(("dummy", None))
+    candidates = get_video_driver_candidates(pygame2=use_pg2, allow_dummy=allow_dummy)
 
     last_err: Optional[Exception] = None
     for driver, drm_idx in candidates:
@@ -1109,6 +1213,9 @@ def init_bulletproof_display() -> Tuple[pygame.Surface, str]:
             if pygame.display.get_init():
                 pygame.display.quit()
             os.environ["SDL_VIDEODRIVER"] = driver
+            if driver == "fbcon":
+                os.environ.setdefault("SDL_FBDEV", "/dev/fb0")
+                os.environ.setdefault("SDL_NOMOUSE", "1")
             if drm_idx is not None:
                 os.environ["SDL_HINT_KMSDRM_DEVICE_INDEX"] = str(drm_idx)
             else:
@@ -1126,14 +1233,18 @@ def init_bulletproof_display() -> Tuple[pygame.Surface, str]:
             except pygame.error:
                 surf = pygame.display.set_mode((SCREEN_W, SCREEN_H))
             pygame.display.set_caption("NOVA OS v1.0.0 — R36 Ultra")
-            pygame.mouse.set_visible(False)
+            try:
+                pygame.mouse.set_visible(False)
+            except Exception:
+                pass
             return surf, active_driver
         except Exception as exc:
             last_err = exc
             continue
 
+    tried = "/".join(d for d, _ in candidates)
     raise RuntimeError(
-        f"NOVA OS failed to initialize a real hardware display (tried kmsdrm/fbcon/x11; last error: {last_err})"
+        f"NOVA OS failed to initialize a real hardware display (pygame={'2.x' if use_pg2 else '1.9.x'}; tried {tried}; last error: {last_err})"
     )
 
 
@@ -1289,10 +1400,8 @@ class NovaShell:
 
         # 2. Pre-rendered Music Upper Display Card
         card_s = pygame.Surface((SCREEN_W - 48, 294), pygame.SRCALPHA).convert_alpha()
-        pygame.draw.rect(card_s, p["surface"], (0, 0, SCREEN_W - 48, 294), border_radius=p["radius"])
-        pygame.draw.rect(
-            card_s, p["border_strong"], (0, 0, SCREEN_W - 48, 294), max(1, p["border_w"]), border_radius=p["radius"]
-        )
+        draw_rounded_rect(card_s, p["surface"], (0, 0, SCREEN_W - 48, 294), p["radius"], 0)
+        draw_rounded_rect(card_s, p["border_strong"], (0, 0, SCREEN_W - 48, 294), p["radius"], max(1, p["border_w"]))
         self.layer_cache["music_card"] = card_s
 
         # 3. Pre-rendered Authentic iPod Click-Wheel Base (outer ring + subtle radial bevel)
@@ -1330,6 +1439,18 @@ class NovaShell:
     # -- Environment Switching (L1 / R1) ------------------------------------
 
     def launch_external_environment(self, env_name: str) -> None:
+        handoff_target = "arcade-foreground" if env_name == "ARCADE" else "desktop"
+        # When launched inside bare Xorg fallback wrapper, exit cleanly so Xorg releases vt1/DRM first
+        if os.environ.get("NOVA_X11_FALLBACK") == "1" and os.environ.get("NOVA_DRY_RUN") != "1":
+            state_dir = Path(os.environ.get("NOVA_STATE_DIR", "/run/nova"))
+            try:
+                state_dir.mkdir(parents=True, exist_ok=True)
+                (state_dir / "pending_handoff").write_text(handoff_target + "\n", encoding="utf-8")
+            except OSError:
+                pass
+            self.running = False
+            return
+
         self.suspend_display()
         if env_name == "ARCADE":
             cmd = (
@@ -1704,8 +1825,8 @@ class NovaShell:
             (pygame.Rect(14, 13, 44, 28), "L1"),
             (pygame.Rect(SCREEN_W - 58, 13, 44, 28), "R1"),
         ):
-            pygame.draw.rect(self.canvas, p["surface_elev"], rect, border_radius=7)
-            pygame.draw.rect(self.canvas, p["border"], rect, p["border_w"], border_radius=7)
+            draw_rounded_rect(self.canvas, p["surface_elev"], rect, 7, 0)
+            draw_rounded_rect(self.canvas, p["border"], rect, 7, p["border_w"])
             self.draw_text(label, rect.center, "xs", p["accent"], center=True)
 
         tab_area_x = 68
@@ -1716,8 +1837,8 @@ class NovaShell:
             rect = pygame.Rect(tx + 3, 10, tab_w - 6, 34)
             active = idx == self.mode_index
             if active:
-                pygame.draw.rect(self.canvas, p["accent_dim"], rect, border_radius=8)
-                pygame.draw.rect(self.canvas, p["accent"], rect, p["border_w"], border_radius=8)
+                draw_rounded_rect(self.canvas, p["accent_dim"], rect, 8, 0)
+                draw_rounded_rect(self.canvas, p["accent"], rect, 8, p["border_w"])
                 self.draw_text(mode, rect.center, "xs", p["text"], center=True)
             else:
                 self.draw_text(mode, rect.center, "xs", p["text_muted"], center=True)
@@ -1755,8 +1876,8 @@ class NovaShell:
             bg = p["accent"] if is_live else (p["accent_dim"] if was_tested else p["surface_elev"])
             fg = p["accent_text"] if is_live else (p["text"] if was_tested else p["text_muted"])
             border_c = p["accent"] if (is_live or was_tested) else p["border"]
-            pygame.draw.rect(self.canvas, bg, rect, border_radius=9)
-            pygame.draw.rect(self.canvas, border_c, rect, max(1, p["border_w"]), border_radius=9)
+            draw_rounded_rect(self.canvas, bg, rect, 9, 0)
+            draw_rounded_rect(self.canvas, border_c, rect, 9, max(1, p["border_w"]))
             self.draw_text(label, rect.center, "xs", fg, center=True)
 
     def draw_tutorial(self, now: float) -> None:
@@ -1778,8 +1899,8 @@ class NovaShell:
             self.draw_control_tester_grid(184, now)
 
             card = pygame.Rect(42, 424, SCREEN_W - 84, 152)
-            pygame.draw.rect(self.canvas, p["surface"], card, border_radius=p["radius"])
-            pygame.draw.rect(self.canvas, p["border"], card, p["border_w"], border_radius=p["radius"])
+            draw_rounded_rect(self.canvas, p["surface"], card, p["radius"], 0)
+            draw_rounded_rect(self.canvas, p["border"], card, p["radius"], p["border_w"])
             self.draw_text("Unified SDL2 GameControllerDB + Raw Fallback Active", (SCREEN_W // 2, 458), "md", p["text"], center=True)
             self.draw_text("L1/R1: Switch Modes  •  L2/R2: ALSA Volume  •  FN/SELECT: Quick HUD", (SCREEN_W // 2, 496), "sm", p["text_sec"], center=True)
             self.draw_text("Press [SELECT] to save /var/lib/nova/input_map.json", (SCREEN_W // 2, 534), "xs", p["secondary"], center=True)
@@ -1816,8 +1937,8 @@ class NovaShell:
             glow_r = p["accent"] if int(now * 2) % 2 == 1 else p["border"]
             for dx, lbl, col in ((-74, "L1", glow_l), (74, "R1", glow_r)):
                 rect = pygame.Rect(cx + dx - 34, cy - 22, 68, 44)
-                pygame.draw.rect(self.canvas, p["surface_elev"], rect, border_radius=12)
-                pygame.draw.rect(self.canvas, col, rect, 2, border_radius=12)
+                draw_rounded_rect(self.canvas, p["surface_elev"], rect, 12, 0)
+                draw_rounded_rect(self.canvas, col, rect, 12, 2)
                 self.draw_text(lbl, rect.center, "md", col, center=True)
             self.draw_text("<->", (cx, cy), "md", p["text"], center=True)
         else:
@@ -1846,8 +1967,8 @@ class NovaShell:
         title, line1, line2 = steps_copy[self.tutorial_step]
 
         card = pygame.Rect(42, 412, SCREEN_W - 84, 186)
-        pygame.draw.rect(self.canvas, p["surface"], card, border_radius=p["radius"])
-        pygame.draw.rect(self.canvas, p["border"], card, p["border_w"], border_radius=p["radius"])
+        draw_rounded_rect(self.canvas, p["surface"], card, p["radius"], 0)
+        draw_rounded_rect(self.canvas, p["border"], card, p["radius"], p["border_w"])
         self.draw_text(title, (SCREEN_W // 2, 452), "lg", p["text"], center=True)
         self.draw_text(line1, (SCREEN_W // 2, 496), "body", p["text_sec"], center=True, max_width=600)
         self.draw_text(line2, (SCREEN_W // 2, 526), "sm", p["accent"], center=True, max_width=600)
@@ -1894,7 +2015,7 @@ class NovaShell:
                 row_rect = pygame.Rect(card.left + 10, row_y + i * row_h, split_x - card.left - 22, row_h - 4)
                 selected = idx == self.music_cursor
                 if selected:
-                    pygame.draw.rect(self.canvas, p["accent"], row_rect, border_radius=7)
+                    draw_rounded_rect(self.canvas, p["accent"], row_rect, 7, 0)
                     self.draw_text(item.label, (row_rect.left + 10, row_rect.top + 6), "sm", p["accent_text"], max_width=row_rect.width - 28)
                     self.draw_text(">", (row_rect.right - 16, row_rect.top + 6), "sm", p["accent_text"])
                 else:
@@ -1939,11 +2060,12 @@ class NovaShell:
                     else 0.16
                 )
                 bh = max(4, int(44 * amp))
-                pygame.draw.rect(
+                draw_rounded_rect(
                     self.canvas,
                     label_col if is_playing else p["border"],
                     (eq_x0 + b * 8, eq_base_y - bh, 5, bh),
-                    border_radius=2,
+                    2,
+                    0,
                 )
 
         # Source + Shuffle indicator
@@ -1956,10 +2078,10 @@ class NovaShell:
         bar_x = pane_left + 14
         bar_w = max(120, card.right - pane_left - 28)
         prog_y = card.bottom - 44
-        pygame.draw.rect(self.canvas, p["surface_elev"], (bar_x, prog_y, bar_w, 7), border_radius=3)
+        draw_rounded_rect(self.canvas, p["surface_elev"], (bar_x, prog_y, bar_w, 7), 3, 0)
         fill_w = max(0, min(bar_w, int(bar_w * st.progress)))
         if fill_w > 0:
-            pygame.draw.rect(self.canvas, label_col, (bar_x, prog_y, fill_w, 7), border_radius=3)
+            draw_rounded_rect(self.canvas, label_col, (bar_x, prog_y, fill_w, 7), 3, 0)
         self.draw_text(format_mmss(st.elapsed_sec), (bar_x, prog_y - 15), "xs", p["text_muted"])
         dur_str = "LIVE" if st.source == "WEB RADIO" else format_mmss(st.duration_sec)
         self.draw_text(dur_str, (bar_x + bar_w - 38, prog_y - 15), "xs", p["text_muted"])
@@ -1968,10 +2090,10 @@ class NovaShell:
         self.draw_text(f"VOL {st.volume}%", (bar_x, vol_y - 3), "xs", p["text_muted"])
         vbar_x = bar_x + 70
         vbar_w = max(60, bar_w - 70)
-        pygame.draw.rect(self.canvas, p["surface_elev"], (vbar_x, vol_y, vbar_w, 6), border_radius=3)
-        pygame.draw.rect(
-            self.canvas, p["accent"], (vbar_x, vol_y, int(vbar_w * st.volume / 100.0), 6), border_radius=3
-        )
+        draw_rounded_rect(self.canvas, p["surface_elev"], (vbar_x, vol_y, vbar_w, 6), 3, 0)
+        vol_fill = int(vbar_w * st.volume / 100.0)
+        if vol_fill > 0:
+            draw_rounded_rect(self.canvas, p["accent"], (vbar_x, vol_y, vol_fill, 6), 3, 0)
 
         # Lower Half: Pre-rendered Classic iPod Click-Wheel + Real-time Press Highlights
         wheel_cx = SCREEN_W // 2 + ox
@@ -2031,8 +2153,8 @@ class NovaShell:
             accent = p["danger"] if is_danger else p["accent"]
             bg = p["surface_elev"] if selected else p["surface"]
             border_c = accent if selected else p["border"]
-            pygame.draw.rect(self.canvas, bg, rect, border_radius=12)
-            pygame.draw.rect(self.canvas, border_c, rect, 2 if selected else p["border_w"], border_radius=12)
+            draw_rounded_rect(self.canvas, bg, rect, 12, 0)
+            draw_rounded_rect(self.canvas, border_c, rect, 12, 2 if selected else p["border_w"])
 
             label_display = title
             if key == "theme":
@@ -2057,8 +2179,8 @@ class NovaShell:
         if self.controls_tester_open:
             self.canvas.blit(self.layer_cache["scrim"], (0, 0))
             box = pygame.Rect(30, 108, SCREEN_W - 60, 488)
-            pygame.draw.rect(self.canvas, p["surface"], box, border_radius=16)
-            pygame.draw.rect(self.canvas, p["accent"], box, 2, border_radius=16)
+            draw_rounded_rect(self.canvas, p["surface"], box, 16, 0)
+            draw_rounded_rect(self.canvas, p["accent"], box, 16, 2)
             self.draw_text("TEST R36 ULTRA CONTROLS", (SCREEN_W // 2, 140), "lg", p["accent"], center=True)
             self.draw_text(
                 f"Verified {len(self.tested_buttons)} / {len(TESTABLE_BUTTONS)} controls (live highlight)",
@@ -2080,8 +2202,8 @@ class NovaShell:
         if self.settings_modal_title is not None:
             self.canvas.blit(self.layer_cache["scrim"], (0, 0))
             box = pygame.Rect(38, 138, SCREEN_W - 76, 420)
-            pygame.draw.rect(self.canvas, p["surface"], box, border_radius=16)
-            pygame.draw.rect(self.canvas, p["accent"], box, 2, border_radius=16)
+            draw_rounded_rect(self.canvas, p["surface"], box, 16, 0)
+            draw_rounded_rect(self.canvas, p["accent"], box, 16, 2)
             self.draw_text(self.settings_modal_title, (box.left + 22, box.top + 20), "lg", p["accent"])
             pygame.draw.line(self.canvas, p["border"], (box.left + 18, box.top + 56), (box.right - 18, box.top + 56), 1)
             y = box.top + 74
@@ -2095,8 +2217,8 @@ class NovaShell:
         p = self.pal
         self.canvas.blit(self.layer_cache["scrim"], (0, 0))
         box = pygame.Rect(76, 118, SCREEN_W - 152, 468)
-        pygame.draw.rect(self.canvas, p["surface"], box, border_radius=16)
-        pygame.draw.rect(self.canvas, p["accent"], box, 2, border_radius=16)
+        draw_rounded_rect(self.canvas, p["surface"], box, 16, 0)
+        draw_rounded_rect(self.canvas, p["accent"], box, 16, 2)
 
         self.draw_text("NOVA QUICK OVERLAY", (box.left + 22, box.top + 20), "lg", p["accent"])
         batt_txt = f"{snap.battery_percent}% ({snap.battery_status})" if snap.battery_percent is not None else "AC / Unverified"
@@ -2114,8 +2236,8 @@ class NovaShell:
         for idx, text in enumerate(rows):
             r = pygame.Rect(box.left + 18, box.top + 92 + idx * 54, box.width - 36, 44)
             sel = idx == self.quick_hud_cursor
-            pygame.draw.rect(self.canvas, p["accent_dim"] if sel else p["surface_elev"], r, border_radius=10)
-            pygame.draw.rect(self.canvas, p["accent"] if sel else p["border"], r, 2 if sel else 1, border_radius=10)
+            draw_rounded_rect(self.canvas, p["accent_dim"] if sel else p["surface_elev"], r, 10, 0)
+            draw_rounded_rect(self.canvas, p["accent"] if sel else p["border"], r, 10, 2 if sel else 1)
             self.draw_text(text, (r.left + 14, r.top + 13), "mono_bold" if sel else "mono", p["text"])
 
         self.draw_text(
@@ -2135,8 +2257,8 @@ class NovaShell:
         pad_x, pad_y = 18, 9
         box = pygame.Rect(0, 0, surf.get_width() + pad_x * 2, surf.get_height() + pad_y * 2)
         box.center = (SCREEN_W // 2, 82)
-        pygame.draw.rect(self.canvas, p["surface_elev"], box, border_radius=10)
-        pygame.draw.rect(self.canvas, p["accent"], box, 2, border_radius=10)
+        draw_rounded_rect(self.canvas, p["surface_elev"], box, 10, 0)
+        draw_rounded_rect(self.canvas, p["accent"], box, 10, 2)
         self.canvas.blit(surf, (box.left + pad_x, box.top + pad_y))
 
     def present_frame(self) -> None:

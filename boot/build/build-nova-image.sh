@@ -76,6 +76,7 @@ REQUIRED_TOOLS=(
 # Lean R36 Ultra target overlay — native Python/SDL2 shell, Bash services, shared JSON config, canonical Openbox & systemd units
 OVERLAY_FILES=(
   "core/ui/nova_shell.py"
+  "core/navigation/nova-shell-launch.sh"
   "core/navigation/nova-session-manager.sh"
   "core/navigation/nova-desktop-launch.sh"
   "core/navigation/systemd/nova-session.service"
@@ -236,6 +237,7 @@ install_nova_rootfs_overlay() {
   install -m 0755 "${REPO_ROOT}/core/ui/nova_shell.py" "${target_root}/opt/nova/ui/nova_shell.py"
 
   # Executable system scripts
+  install -m 0755 "${REPO_ROOT}/core/navigation/nova-shell-launch.sh" "${target_root}/opt/nova/bin/nova-shell-launch.sh"
   install -m 0755 "${REPO_ROOT}/core/navigation/nova-session-manager.sh" "${target_root}/opt/nova/bin/nova-session-manager.sh"
   install -m 0755 "${REPO_ROOT}/core/navigation/nova-desktop-launch.sh" "${target_root}/opt/nova/bin/nova-desktop-launch.sh"
   install -m 0755 "${REPO_ROOT}/core/services/nova-sysctl.sh" "${target_root}/opt/nova/bin/nova-sysctl.sh"
@@ -330,6 +332,7 @@ if [[ "${MODE}" == "smoke-test" ]]; then
   validate_config_and_units
   for sh_file in \
     "${REPO_ROOT}/boot/build/build-nova-image.sh" \
+    "${REPO_ROOT}/core/navigation/nova-shell-launch.sh" \
     "${REPO_ROOT}/core/navigation/nova-session-manager.sh" \
     "${REPO_ROOT}/core/navigation/nova-desktop-launch.sh" \
     "${REPO_ROOT}/core/services/nova-sysctl.sh" \
@@ -581,15 +584,27 @@ if [[ "${WITH_APT}" == "1" ]]; then
   mount -t proc proc "${MNT_ROOT}/proc"
   mount -t sysfs sysfs "${MNT_ROOT}/sys"
 
-  chroot "${MNT_ROOT}" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euo pipefail -c "
-    apt-get update
-    apt-get install -y --no-install-recommends ${NOVA_APT_PACKAGES[*]}
-    apt-get clean
-    rm -rf /var/lib/apt/lists/*
-    systemctl disable emulationstation.service 2>/dev/null || true
-    systemctl disable getty@tty1.service 2>/dev/null || true
-    systemctl enable nova-session.service mpd.service nova-audio.service nova-power.service nova-firstboot.service 2>/dev/null || true
-  "
+  chroot "${MNT_ROOT}" /usr/bin/env \
+    DEBIAN_FRONTEND=noninteractive \
+    DEBCONF_NONINTERACTIVE_SEEN=true \
+    bash -euo pipefail -c "
+      dpkg --configure -a --force-confdef --force-confold || true
+      apt-get update
+      apt-get install -y --no-install-recommends \
+        -o Dpkg::Options::='--force-confdef' \
+        -o Dpkg::Options::='--force-confold' \
+        ${NOVA_APT_PACKAGES[*]}
+      dpkg --configure -a --force-confdef --force-confold
+      apt-get clean
+      rm -rf /var/lib/apt/lists/*
+      systemctl disable emulationstation.service 2>/dev/null || true
+      systemctl disable getty@tty1.service 2>/dev/null || true
+      systemctl enable nova-session.service mpd.service nova-audio.service nova-power.service nova-firstboot.service 2>/dev/null || true
+    "
+
+  # Re-assert NOVA's custom autostart & mpd.conf in case dpkg shipped fresh defaults
+  install -m 0755 "${REPO_ROOT}/core/desktop/openbox/autostart" "${MNT_ROOT}/etc/xdg/openbox/autostart"
+  install -m 0644 "${REPO_ROOT}/music/playback/mpd.conf" "${MNT_ROOT}/etc/mpd.conf"
 fi
 
 echo "[7/8] Syncing, unmounting, and verifying filesystems..."

@@ -26,9 +26,10 @@ SHELL_DIR = REPO_ROOT / "core" / "ui"
 
 
 def _install_strict_pygame_stub() -> None:
-    """Strict SDL2/Pygame API harness for containers without python3-pygame."""
+    """Strict Pygame 1.9.4 (SDL 1.2) API harness for containers without python3-pygame."""
     pg = types.ModuleType("pygame")
-    pg.__version__ = "2.5.2-stub"
+    pg.__version__ = "1.9.4.post1-stub"
+    pg.vernum = (1, 9, 4)
 
     class PygameError(Exception):
         pass
@@ -238,19 +239,35 @@ def _install_strict_pygame_stub() -> None:
     # mouse module
     pg.mouse = types.SimpleNamespace(set_visible=lambda visible: None)
 
-    # draw module
+    # draw module — strictly positional args matching Pygame 1.9.4 (rejects border_radius= / width= kwargs!)
     def _validate_surface(s: Any) -> None:
         if not isinstance(s, Surface):
             raise TypeError(f"Expected Surface, got {type(s)}")
         s.draw_ops += 1
 
+    def _rect(s: Any, c: Any, r: Any, w: int = 0) -> Rect:
+        _validate_surface(s)
+        return Rect(0, 0, 1, 1)
+
+    def _circle(s: Any, c: Any, center: Any, radius: Any, w: int = 0) -> Rect:
+        _validate_surface(s)
+        return Rect(0, 0, 1, 1)
+
+    def _line(s: Any, c: Any, start: Any, end: Any, w: int = 1) -> Rect:
+        _validate_surface(s)
+        return Rect(0, 0, 1, 1)
+
+    def _arc(s: Any, c: Any, r: Any, a1: float, a2: float, w: int = 1) -> Rect:
+        _validate_surface(s)
+        return Rect(0, 0, 1, 1)
+
     draw_mod = types.SimpleNamespace(
-        rect=lambda s, c, r, w=0, border_radius=0, **kw: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
-        circle=lambda s, c, center, radius, w=0: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
-        line=lambda s, c, start, end, w=1: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
+        rect=_rect,
+        circle=_circle,
+        line=_line,
         lines=lambda s, c, closed, pts, w=1: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
         polygon=lambda s, c, pts, w=0: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
-        arc=lambda s, c, r, a1, a2, w=1: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
+        arc=_arc,
         ellipse=lambda s, c, r, w=0: (_validate_surface(s), Rect(0, 0, 1, 1))[1],
     )
     pg.draw = draw_mod
@@ -346,6 +363,14 @@ def main() -> int:
 
         sys.path.insert(0, str(SHELL_DIR))
         import nova_shell  # noqa: E402
+
+        # Verify SDL 1.2 (Pygame 1.9.4) vs SDL2 (Pygame 2.x) video driver probe ordering
+        pg19_drivers = [d for d, _ in nova_shell.get_video_driver_candidates(pygame2=False, explicit_driver="", has_display_env=True, allow_dummy=False)]
+        assert pg19_drivers == ["fbcon", "directfb", "x11"], f"Unexpected Pygame 1.9.4 drivers: {pg19_drivers}"
+        pg2_drivers = nova_shell.get_video_driver_candidates(pygame2=True, explicit_driver="", has_display_env=True, allow_dummy=False, drm_nodes=[0, 1])
+        assert pg2_drivers == [("kmsdrm", 0), ("kmsdrm", 1), ("fbcon", None), ("x11", None)], f"Unexpected Pygame 2.x drivers: {pg2_drivers}"
+        ci_drivers = nova_shell.get_video_driver_candidates(pygame2=False, explicit_driver="dummy", has_display_env=False, allow_dummy=True)
+        assert ci_drivers == [("dummy", None)], f"Unexpected CI dummy drivers: {ci_drivers}"
 
         shell = nova_shell.NovaShell()
         shell.init_display()

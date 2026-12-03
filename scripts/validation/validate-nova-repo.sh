@@ -27,6 +27,11 @@ echo "OK: All ${SHELL_COUNT} shell scripts passed bash -n."
 if command -v python3 >/dev/null 2>&1; then
   PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile core/ui/nova_shell.py scripts/validation/test-nova-shell-runtime.py
   echo "OK: core/ui/nova_shell.py passed python3 -m py_compile."
+  if grep -nE "border_radius=|pygame\.SCALED|pygame\.draw\.[a-z]+\([^)]*width=" core/ui/nova_shell.py; then
+    echo "ERROR: Pygame 2.x-only draw arguments found in core/ui/nova_shell.py (breaks Pygame 1.9.4 on Ubuntu Eoan)!" >&2
+    exit 1
+  fi
+  echo "OK: core/ui/nova_shell.py verified free of Pygame 2.x-only border_radius=/SCALED/keyword width= calls."
   PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/test-nova-shell-runtime.py
 fi
 
@@ -48,6 +53,7 @@ echo "${ARCADE_FG_OUT}" | grep -q "mpc pause"
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh desktop >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "desktop" ]]
+NOVA_DRY_RUN=1 bash core/navigation/nova-shell-launch.sh >/dev/null
 NOVA_DRY_RUN=1 bash core/navigation/nova-desktop-launch.sh >/dev/null
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh music >/dev/null
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "music" ]]

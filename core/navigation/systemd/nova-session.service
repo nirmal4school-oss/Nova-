@@ -15,8 +15,10 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 Environment=SDL_VIDEO_ALLOW_SCREENSAVER=0
+Environment=SDL_FBDEV=/dev/fb0
+Environment=SDL_NOMOUSE=1
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /opt/nova/ui/nova_shell.py
+ExecStart=/opt/nova/bin/nova-shell-launch.sh
 ExecStopPost=/opt/nova/bin/nova-session-manager.sh shutdown
 Restart=always
 RestartSec=1

@@ -152,16 +152,22 @@ test('build-nova-image.sh --validate-stage stages lean rootfs overlay (zero .ts 
   assert.match(sessionUnit, /TTYPath=\/dev\/tty1/);
   assert.match(sessionUnit, /StandardInput=tty/);
   assert.match(sessionUnit, /Conflicts=getty@tty1\.service emulationstation\.service/);
-  assert.match(sessionUnit, /ExecStart=\/usr\/bin\/python3 \/opt\/nova\/ui\/nova_shell\.py/);
+  assert.match(sessionUnit, /ExecStart=\/opt\/nova\/bin\/nova-shell-launch\.sh/);
   assert.match(sessionUnit, /ExecStopPost=\/opt\/nova\/bin\/nova-session-manager\.sh shutdown/);
   assert.match(sessionUnit, /RestartSec=1/);
   assert.match(sessionUnit, /After=.*nova-audio\.service/);
   assert.match(sessionUnit, /After=.*nova-boot-splash\.service/);
   assert.doesNotMatch(sessionUnit, /ExecStop=.*gameplay-enter/);
 
+  // Verify build-nova-image.sh passes non-interactive dpkg conffile preservation options
+  const buildScriptSrc = await readFile(BUILD_SCRIPT, 'utf8');
+  assert.match(buildScriptSrc, /--force-confdef/);
+  assert.match(buildScriptSrc, /--force-confold/);
+
   // Verify every ExecStart script, native Python shell, and EASYROMS recovery launcher exists & is executable
   const expectedBins = [
     'opt/nova/ui/nova_shell.py',
+    'opt/nova/bin/nova-shell-launch.sh',
     'opt/nova/bin/nova-session-manager.sh',
     'opt/nova/bin/nova-desktop-launch.sh',
     'opt/nova/bin/nova-sysctl.sh',
