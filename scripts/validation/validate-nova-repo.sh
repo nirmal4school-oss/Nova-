@@ -56,10 +56,14 @@ NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-se
 GAMEPLAY_OUT="$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh gameplay-enter)"
 echo "${GAMEPLAY_OUT}" | grep -q "mpc pause"
 [[ -f "${TMP_TEST_DIR}/run/pause_scraper" && -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
+NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh gameplay-exit >/dev/null
+[[ ! -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
+[[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
 NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh recover >/dev/null
 [[ ! -f "${TMP_TEST_DIR}/run/gameplay_active" ]]
 [[ "$(NOVA_STATE_DIR="${TMP_TEST_DIR}/run" bash core/navigation/nova-session-manager.sh status)" == "arcade" ]]
-echo "OK: nova-session-manager.sh transitions, MPD/librespot audio handoff, desktop launcher dry-run, and crash recovery verified."
+NOVA_STATE_DIR="${TMP_TEST_DIR}/run" NOVA_DRY_RUN=1 bash core/navigation/nova-session-manager.sh shutdown >/dev/null
+echo "OK: nova-session-manager.sh transitions (incl. arcade-foreground), MPD/librespot audio handoff, desktop launcher dry-run, and crash recovery verified."
 
 mkdir -p "${TMP_TEST_DIR}/sysfs/battery"
 echo "Battery" > "${TMP_TEST_DIR}/sysfs/battery/type"

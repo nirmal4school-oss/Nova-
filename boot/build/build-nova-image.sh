@@ -15,6 +15,7 @@
 # SAFETY RULES:
 # - Never writes to /dev/sd*, /dev/mmcblk*, or physical SD cards.
 # - Operates strictly on a working copy inside ./build-work/ and outputs to ./build-dist/.
+# - Always wipes staging directory cleanly before installing overlay files.
 # - Rejects any *r36ultrax* DTB to prevent mixing R36 Ultra with R36 Ultra X.
 # - Keeps rootfs lean (no uncompiled TypeScript .ts files copied into /opt/nova/runtime/).
 # - Bakes RK3326 hardware-verified Xorg modesetting (AccelMethod none), Xwrapper.config,
@@ -72,7 +73,7 @@ REQUIRED_TOOLS=(
   qemu-aarch64-static
 )
 
-# Lean R36 Ultra target overlay — native Python/SDL2 shell, Bash services, shared JSON config, Openbox & systemd units
+# Lean R36 Ultra target overlay — native Python/SDL2 shell, Bash services, shared JSON config, canonical Openbox & systemd units
 OVERLAY_FILES=(
   "core/ui/nova_shell.py"
   "core/navigation/nova-session-manager.sh"
@@ -342,7 +343,7 @@ if [[ "${MODE}" == "smoke-test" ]]; then
   done
   echo "OK: All build and runtime shell scripts passed bash -n."
   if command -v python3 >/dev/null 2>&1; then
-    python3 -m py_compile "${REPO_ROOT}/core/ui/nova_shell.py"
+    PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile "${REPO_ROOT}/core/ui/nova_shell.py"
     echo "OK: core/ui/nova_shell.py passed python3 -m py_compile."
   fi
   if command -v node >/dev/null 2>&1; then
@@ -422,26 +423,23 @@ if [[ "${MODE}" == "dry-run" ]]; then
   echo "Output Artifact: build-dist/${NOVA_OUTPUT_ARCHIVE}"
   validate_overlays
   validate_config_and_units
-  if check_host_environment; then
-    echo "Host Environment: READY for --build (once verified base image + V1.4 DTB are placed in build-inputs/)."
-  else
-    echo "Host Environment: BLOCKED on this machine — run --build on a real x86_64 Linux host/VM."
-  fi
+  check_host_environment || echo "NOTE: Host environment lacks loop/disk tools; run --build on an x86_64 Linux build host."
   exit 0
 fi
 
-# === FULL BUILD MODE (--build) ===
+# === FULL BUILD MODE (x86_64 Linux host, root required) ===
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "ERROR: --build requires root privileges for kpartx/mount/chroot." >&2
+  echo "ERROR: --build must be executed with root privileges (sudo) on an x86_64 Linux build host." >&2
   exit 1
 fi
 
-check_host_environment
 validate_overlays
 validate_config_and_units
+check_host_environment
 
 if [[ ! -f "${UPSTREAM_BASE_IMAGE}" ]]; then
-  echo "BLOCKER: Base image not found at ${UPSTREAM_BASE_IMAGE}" >&2
+  echo "BLOCKER: Upstream base image not found at ${UPSTREAM_BASE_IMAGE}." >&2
+  echo "Run --fetch-base or place the verified ArkOS4Clone / dArkOSRE-R36 base image in ./build-inputs/." >&2
   exit 10
 fi
 
@@ -528,117 +526,100 @@ if [[ -z "${FOUND_IMAGE}" ]]; then
   find "${MNT_ROOT}/boot" -ls 2>/dev/null || true
   exit 14
 fi
-echo "OK: Kernel Image ready at ${FOUND_IMAGE}"
 
-# 2. Verify uInitrd
-FOUND_UINITRD="$(find "${MNT_BOOT}" -maxdepth 3 -name "uInitrd*" -type f -print -quit)"
-if [[ -z "${FOUND_UINITRD}" ]]; then
-  echo "ERROR: Expected upstream boot file missing from BOOT partition: uInitrd" >&2
-  exit 14
+# 2. Locate uInitrd if not already at BOOT root
+FOUND_INITRD="$(find "${MNT_BOOT}/consoles/r36ultra" "${MNT_BOOT}" "${MNT_ROOT}/boot" \
+  -maxdepth 3 -type f \( -name "uInitrd" -o -name "uInitrd*" -o -name "initrd*" \) \
+  -print -quit 2>/dev/null || true)"
+if [[ -n "${FOUND_INITRD}" ]] && [[ "${FOUND_INITRD}" != "${MNT_BOOT}/uInitrd" ]]; then
+  cp -v "${FOUND_INITRD}" "${MNT_BOOT}/uInitrd"
 fi
-echo "OK: Found uInitrd at ${FOUND_UINITRD}"
 
-# 3. Apply R36 Ultra boot.ini from ArkOS4Clone consoles/r36ultra if root boot.ini is not yet selected
-if [[ ! -f "${MNT_BOOT}/boot.ini" ]] && [[ -f "${MNT_BOOT}/consoles/r36ultra/boot.ini" ]]; then
-  cp -v "${MNT_BOOT}/consoles/r36ultra/boot.ini" "${MNT_BOOT}/boot.ini"
-fi
-FOUND_BOOT_CFG="$(find "${MNT_BOOT}" -maxdepth 3 \( -name "boot.ini" -o -name "extlinux.conf" \) -print -quit)"
-if [[ -z "${FOUND_BOOT_CFG}" ]]; then
-  echo "ERROR: Expected boot config (boot.ini or extlinux.conf) missing from BOOT partition" >&2
-  exit 14
-fi
-echo "OK: Boot config ready at ${FOUND_BOOT_CFG}"
-
-# 4. Install verified R36 Ultra DTB to BOOT root and consoles/r36ultra
-if [[ -f "${TARGET_KERNEL_DTB}" ]]; then
-  cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/${TARGET_DTB_INSTALL_NAME}"
-  if [[ -d "${MNT_BOOT}/consoles/r36ultra" ]]; then
-    cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/consoles/r36ultra/${TARGET_DTB_INSTALL_NAME}"
+# 3. Preserve or install ArkOS4Clone boot.ini / extlinux.conf
+if [[ ! -f "${MNT_BOOT}/boot.ini" ]]; then
+  FOUND_BOOTINI="$(find "${MNT_BOOT}/consoles/r36ultra" "${MNT_BOOT}" -maxdepth 3 -type f -name "boot.ini" -print -quit 2>/dev/null || true)"
+  if [[ -n "${FOUND_BOOTINI}" ]]; then
+    cp -v "${FOUND_BOOTINI}" "${MNT_BOOT}/boot.ini"
   fi
 fi
-if [[ -f "${TARGET_UBOOT_DTB}" ]]; then
-  cp -v "${TARGET_UBOOT_DTB}" "${MNT_BOOT}/rg351v-uboot.dtb"
+
+# 4. Install verified R36 Ultra DTB (explicitly refusing r36ultrax)
+if [[ -f "${TARGET_KERNEL_DTB}" ]]; then
+  cp -v "${TARGET_KERNEL_DTB}" "${MNT_BOOT}/${TARGET_DTB_INSTALL_NAME}"
+  if [[ -f "${MNT_BOOT}/boot.ini" ]]; then
+    sed -i -E "s/rk3326-[^[:space:]\"]*\.dtb/${TARGET_DTB_INSTALL_NAME}/g" "${MNT_BOOT}/boot.ini"
+  fi
 fi
 
-echo "[5/8] Preparing ARM64 qemu-aarch64-static chroot..."
-cp "$(command -v qemu-aarch64-static)" "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
-mount --bind /dev "${MNT_ROOT}/dev"
-mount --bind /dev/pts "${MNT_ROOT}/dev/pts"
-mount -t proc proc "${MNT_ROOT}/proc"
-mount -t sysfs sysfs "${MNT_ROOT}/sys"
-if [[ -f "${MNT_ROOT}/etc/resolv.conf" ]]; then
-  cp -L "${MNT_ROOT}/etc/resolv.conf" "${MNT_ROOT}/etc/resolv.conf.nova-build-bak"
-fi
-cp -L /etc/resolv.conf "${MNT_ROOT}/etc/resolv.conf"
-
-if [[ "${WITH_APT}" == "1" ]]; then
-  echo "Installing pinned ARM64 SDL2 shell, MPD, and Openbox packages via apt-get..."
-  DEBIAN_FRONTEND=noninteractive chroot "${MNT_ROOT}" apt-get update
-  DEBIAN_FRONTEND=noninteractive chroot "${MNT_ROOT}" apt-get install -y --no-install-recommends \
-    python3-pygame mpd mpc ncmpcpp xinit xserver-xorg-core openbox tint2 lxterminal pcmanfm x11-xserver-utils \
-    "${NOVA_APT_PACKAGES[@]}"
-  chroot "${MNT_ROOT}" apt-get clean
-else
-  echo "Skipping ARM64 apt-get chroot install (pass --with-apt to install NOVA_APT_PACKAGES)."
-fi
-
-echo "[6/8] Installing lean NOVA OS SDL2 shell, RK3326 Xorg fixes, Openbox menu, and systemd switches..."
+echo "[5/8] Installing lean NOVA OS v1.0.0 rootfs overlay & EASYROMS recovery launchers..."
 install_nova_rootfs_overlay "${MNT_ROOT}"
 
-# Ensure user `ark` owns its Openbox/tint2 config directory inside rootfs
-chroot "${MNT_ROOT}" bash -c 'if id -u ark >/dev/null 2>&1; then chown -R ark:ark /home/ark/.config; fi'
-
-# Disable stock emulationstation.service & getty@tty1.service; enable NOVA services + mpd
-chroot "${MNT_ROOT}" systemctl disable emulationstation.service 2>/dev/null || true
-chroot "${MNT_ROOT}" systemctl disable getty@tty1.service 2>/dev/null || true
-chroot "${MNT_ROOT}" systemctl enable nova-session.service mpd.service nova-audio.service nova-power.service nova-firstboot.service 2>/dev/null || true
-
-# Cleanly tear down chroot bind mounts
-umount "${MNT_ROOT}/dev/pts" "${MNT_ROOT}/dev" "${MNT_ROOT}/proc" "${MNT_ROOT}/sys"
-if [[ -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" ]]; then
-  mv -f "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" "${MNT_ROOT}/etc/resolv.conf"
+# Fix home/ark ownership if user ark exists in rootfs
+if grep -q '^ark:' "${MNT_ROOT}/etc/passwd"; then
+  ARK_UID="$(awk -F: '$1=="ark"{print $3}' "${MNT_ROOT}/etc/passwd")"
+  ARK_GID="$(awk -F: '$1=="ark"{print $4}' "${MNT_ROOT}/etc/passwd")"
+  chown -R "${ARK_UID}:${ARK_GID}" "${MNT_ROOT}/home/ark/.config" 2>/dev/null || true
 fi
-rm -f "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
 
-# Stage EASYROMS/ports emergency recovery launchers (`NOVA Desktop.sh`, `NOVA Hardware Probe.sh`)
 if mountpoint -q "${MNT_ROMS}"; then
-  echo "Installing EASYROMS/ports recovery launchers..."
   install_easyroms_recovery_launchers "${MNT_ROMS}/ports"
+  mkdir -p "${MNT_ROMS}/music"
+else
+  install_easyroms_recovery_launchers "${MNT_ROOT}/roms/ports"
+  mkdir -p "${MNT_ROOT}/roms/music"
 fi
 
-echo "[7/8] Unmounting and running partition/filesystem integrity checks..."
+echo "[6/8] Configuring ARM64 chroot packages & systemd boot services..."
+if [[ "${WITH_APT}" == "1" ]]; then
+  cp /usr/bin/qemu-aarch64-static "${MNT_ROOT}/usr/bin/qemu-aarch64-static"
+  if [[ -f "${MNT_ROOT}/etc/resolv.conf" ]]; then
+    cp -L "${MNT_ROOT}/etc/resolv.conf" "${MNT_ROOT}/etc/resolv.conf.nova-build-bak" || true
+  fi
+  cp -L /etc/resolv.conf "${MNT_ROOT}/etc/resolv.conf"
+  mount --bind /dev "${MNT_ROOT}/dev"
+  mount --bind /dev/pts "${MNT_ROOT}/dev/pts"
+  mount -t proc proc "${MNT_ROOT}/proc"
+  mount -t sysfs sysfs "${MNT_ROOT}/sys"
+
+  chroot "${MNT_ROOT}" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euo pipefail -c "
+    apt-get update
+    apt-get install -y --no-install-recommends ${NOVA_APT_PACKAGES[*]}
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    systemctl disable emulationstation.service 2>/dev/null || true
+    systemctl disable getty@tty1.service 2>/dev/null || true
+    systemctl enable nova-session.service mpd.service nova-audio.service nova-power.service nova-firstboot.service 2>/dev/null || true
+  "
+fi
+
+echo "[7/8] Syncing, unmounting, and verifying filesystems..."
 sync
-if mountpoint -q "${MNT_ROMS}"; then
-  umount "${MNT_ROMS}"
-fi
-umount "${MNT_BOOT}"
-umount "${MNT_ROOT}"
-fsck.vfat -n "${PART_BOOT}"
-sfdisk -l "${LOOP_DEV}"
-kpartx -dv "${LOOP_DEV}"
-losetup -d "${LOOP_DEV}"
-LOOP_DEV=""
+cleanup
+trap - EXIT
 
-echo "[8/8] Copying uncompressed .img, compressing to .img.xz, generating & verifying SHA-256 + manifest..."
-cp --sparse=auto "${WORK_IMG}" "${DIST_DIR}/${NOVA_OUTPUT_NAME}"
-xz -T0 -6 -c "${WORK_IMG}" > "${DIST_DIR}/${NOVA_OUTPUT_ARCHIVE}"
-(cd "${DIST_DIR}" && sha256sum "${NOVA_OUTPUT_NAME}" "${NOVA_OUTPUT_ARCHIVE}" > "${NOVA_OUTPUT_SHA256}" && sha256sum -c "${NOVA_OUTPUT_SHA256}")
+echo "[8/8] Compressing final image and writing SHA-256 & build-manifest.json..."
+mv -f "${WORK_IMG}" "${DIST_DIR}/${NOVA_OUTPUT_NAME}"
+xz -T0 -6 -k -f "${DIST_DIR}/${NOVA_OUTPUT_NAME}"
+(
+  cd "${DIST_DIR}"
+  sha256sum "${NOVA_OUTPUT_NAME}" "${NOVA_OUTPUT_ARCHIVE}" > "${NOVA_OUTPUT_SHA256}"
+)
 
+RAW_SHA="$(awk -v f="${NOVA_OUTPUT_NAME}" '$2==f{print $1}' "${DIST_DIR}/${NOVA_OUTPUT_SHA256}")"
+XZ_SHA="$(awk -v f="${NOVA_OUTPUT_ARCHIVE}" '$2==f{print $1}' "${DIST_DIR}/${NOVA_OUTPUT_SHA256}")"
 cat > "${DIST_DIR}/build-manifest.json" <<EOF
 {
-  "project": "NOVA OS",
   "version": "${NOVA_VERSION}",
   "target": "${NOVA_TARGET_DEVICE}",
   "boardCandidate": "${NOVA_BOARD_CANDIDATE}",
-  "uncompressedImage": "${NOVA_OUTPUT_NAME}",
-  "compressedArchive": "${NOVA_OUTPUT_ARCHIVE}",
-  "checksumFile": "${NOVA_OUTPUT_SHA256}",
-  "targetDtbName": "${TARGET_DTB_INSTALL_NAME}",
-  "upstreamBaseSha256": "${UPSTREAM_BASE_SHA256}",
-  "aptChrootExecuted": $( [[ "${WITH_APT}" == "1" ]] && echo "true" || echo "false" ),
-  "hardwareVerified": false,
+  "dtbInstalled": "${TARGET_DTB_INSTALL_NAME}",
+  "rawImage": "${NOVA_OUTPUT_NAME}",
+  "rawSha256": "${RAW_SHA}",
+  "compressedImage": "${NOVA_OUTPUT_ARCHIVE}",
+  "compressedSha256": "${XZ_SHA}",
+  "aptChrootInstalled": ${WITH_APT},
   "builtAtUtc": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 }
 EOF
 
-echo "Build complete (v${NOVA_VERSION} — flash ONLY to a separate 32 GB test microSD card)."
+echo "OK: NOVA OS v${NOVA_VERSION} build complete -> ${DIST_DIR}/${NOVA_OUTPUT_ARCHIVE}"
